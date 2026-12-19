@@ -1,0 +1,25 @@
+{
+  "identifier": "midnight",
+  "name": "Midnight",
+  "appearance": "dark",
+  "tokens": {
+    "--color-window": "#05070b",
+    "--color-sidebar": "#05070b",
+    "--color-paper": "#131825",
+    "--color-raised": "#1a2031",
+    "--color-field": "#0c1018",
+    "--color-toolbar": "#0e121b",
+    "--color-border": "#232b40",
+    "--color-border-strong": "#394566",
+    "--color-ink": "#c9d1e4",
+    "--color-ink-strong": "#eef2fb",
+    "--color-secondary": "#7e89a4",
+    "--color-subtle": "#636e8d",
+    "--color-accent": "#8b9cff",
+    "--color-accent-strong": "#aab6ff",
+    "--color-on-accent": "#0a0d14",
+    "--color-selection": "rgba(139, 156, 255, 0.18)",
+    "--color-chip": "#1a2031",
+    "--color-code": "#0c1018"
+  }
+}

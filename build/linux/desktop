@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=shuttle
+Comment=A simple file transfer client for SFTP, FTP and S3
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/shuttle %u
+Terminal=false
+Type=Application
+Icon=shuttle
+Categories=Utility;
+StartupWMClass=shuttle
+
+ 

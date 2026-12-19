@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Dossier icon options</title>
+<style>
+body{margin:0;font:15px -apple-system,BlinkMacSystemFont,sans-serif;color:#192E36;background:#F4F7F8}
+main{max-width:1180px;margin:0 auto;padding:32px}
+h1{font-size:24px;margin:0 0 4px} p.lead{color:#526774;margin:0 0 24px}
+.opt{display:grid;grid-template-columns:220px 1fr;gap:28px;background:#fff;border:1px solid #DCE5E8;border-radius:16px;padding:24px;margin-bottom:18px;align-items:center}
+.opt img.big{width:220px;height:220px}
+h2{font-size:18px;margin:0 0 6px} .why{color:#526774;margin:0 0 16px;line-height:1.5}
+.sizes{display:flex;gap:16px;align-items:flex-end}
+.strip{display:flex;gap:14px;align-items:flex-end;padding:14px 18px;border-radius:12px}
+.light{background:#ECEFF1}.dark{background:#1E1E1E}
+.lbl{font-size:12px;color:#526774;margin-top:6px}
+.title{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;padding:8px 12px;border-radius:8px;background:#ECEFF1}
+.cur{opacity:.9}
+</style></head><body><main>
+<h1>Dossier app icon options</h1>
+<p class="lead">Brand colors from the plan: accent #087565, ink #192E36, mint #72D9BF, with the indigo / teal / orange project tile colors from the mockups. Each shown at 220, 128, 64, 32 and 16 px, on a light and dark dock.</p>
+<div id="list"></div>
+</main>
+<script>
+const opts=[
+ ["current.png","Current","Generic spiral notepad. Reads as Apple Notes/TextEdit, doesn't match the flat teal UI."],
+ ["a-project-page.svg","A. Project page","A Markdown page with the sidebar tree and colored project tiles. Closest to what the app actually shows you."],
+ ["b-folder-note.svg","B. Folder + note","A note sitting in a real folder. Says \"your files stay in your folders\" (the Obsidian / plain-files test)."],
+ ["c-tabbed-dossier.svg","C. Tabbed dossier","Modern take on the current idea: a teal dossier with project-colored index tabs. Light background stands out in the dock."],
+ ["d-inbox-filed.svg","D. Inbox, filed","Page dropping into the tray with a check. Leans on the chief-of-staff / auto-filing angle."],
+ ["e-tree-monogram.svg","E. N monogram","An N drawn as a node graph with project-colored dots. Most logo-like, least literal."],
+];
+const L=document.getElementById('list');
+for(const [f,t,w] of opts){
+ const strip=c=>`<div class="strip ${c}">${[128,64,32,16].map(s=>`<div style="text-align:center"><img src="${f}" width="${s}" height="${s}"><div class="lbl" style="${c=='dark'?'color:#999':''}">${s}</div></div>`).join('')}</div>`;
+ L.insertAdjacentHTML('beforeend',`<section class="opt"><img class="big" src="${f}"><div><h2>${t}</h2><p class="why">${w}</p><div class="sizes">${strip('light')}${strip('dark')}<div class="title"><img src="${f}" width="22" height="22">dossier</div></div></div></section>`);
+}
+</script></body></html>

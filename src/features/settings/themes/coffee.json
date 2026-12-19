@@ -1,0 +1,32 @@
+{
+  "identifier": "coffee",
+  "name": "Coffee",
+  "appearance": "dark",
+  "tokens": {
+    "--color-window": "#0f0a07",
+    "--color-sidebar": "#0f0a07",
+    "--color-paper": "#261c16",
+    "--color-raised": "#30241c",
+    "--color-field": "#1a130f",
+    "--color-toolbar": "#1e1611",
+    "--color-border": "#3d2e24",
+    "--color-border-strong": "#5c4737",
+    "--color-ink": "#e3d3c2",
+    "--color-ink-strong": "#f7ece0",
+    "--color-secondary": "#a58d78",
+    "--color-subtle": "#886f5b",
+    "--color-accent": "#d9a066",
+    "--color-accent-strong": "#ebbb88",
+    "--color-on-accent": "#1e1611",
+    "--color-selection": "rgba(217, 160, 102, 0.2)",
+    "--color-hover": "rgba(255, 230, 200, 0.05)",
+    "--color-active": "rgba(255, 230, 200, 0.09)",
+    "--color-danger": "#e07a5f",
+    "--color-warning": "#e9b872",
+    "--color-success": "#a3b86c",
+    "--color-chip": "#30241c",
+    "--color-code": "#1a130f",
+    "--color-warning-soft": "rgba(233, 184, 114, 0.12)",
+    "--color-mark": "rgba(233, 184, 114, 0.3)"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "identifier": "discord",
+  "name": "Discord",
+  "appearance": "dark",
+  "tokens": {
+    "--color-window": "#1e1f22",
+    "--color-sidebar": "#1e1f22",
+    "--color-paper": "#2b2d31",
+    "--color-raised": "#383a40",
+    "--color-field": "#1e1f22",
+    "--color-toolbar": "#313338",
+    "--color-border": "#42444a",
+    "--color-border-strong": "#5a5c65",
+    "--color-ink": "#dbdee1",
+    "--color-ink-strong": "#f2f3f5",
+    "--color-secondary": "#a0a6ae",
+    "--color-subtle": "#868892",
+    "--color-accent": "#5a67f2",
+    "--color-accent-strong": "#7983f5",
+    "--color-on-accent": "#ffffff",
+    "--color-selection": "rgba(88, 101, 242, 0.2)",
+    "--color-hover": "rgba(255, 255, 255, 0.05)",
+    "--color-active": "rgba(255, 255, 255, 0.09)",
+    "--color-danger": "#f67679",
+    "--color-warning": "#f0b232",
+    "--color-success": "#26b462",
+    "--color-chip": "#383a40",
+    "--color-code": "#1e1f22",
+    "--color-warning-soft": "rgba(240, 178, 50, 0.12)",
+    "--color-mark": "rgba(240, 178, 50, 0.3)"
+  }
+}

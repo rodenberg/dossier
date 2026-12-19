@@ -1,0 +1,32 @@
+{
+  "identifier": "dossier-light",
+  "name": "Dossier light",
+  "appearance": "light",
+  "tokens": {
+    "--color-window": "#e9eaec",
+    "--color-sidebar": "#e9eaec",
+    "--color-paper": "#ffffff",
+    "--color-raised": "#ffffff",
+    "--color-field": "#ffffff",
+    "--color-toolbar": "#f6f7f8",
+    "--color-border": "#cfd4d9",
+    "--color-border-strong": "#8d98a1",
+    "--color-ink": "#192e36",
+    "--color-ink-strong": "#0e1c22",
+    "--color-secondary": "#526774",
+    "--color-subtle": "#6b7c87",
+    "--color-accent": "#087565",
+    "--color-accent-strong": "#065c50",
+    "--color-on-accent": "#ffffff",
+    "--color-selection": "#e0f3ec",
+    "--color-hover": "rgba(25, 46, 54, 0.06)",
+    "--color-active": "rgba(25, 46, 54, 0.1)",
+    "--color-chip": "#e3e6e9",
+    "--color-code": "#f1f3f5",
+    "--color-mark": "#fbe9a8",
+    "--color-danger": "#b3303a",
+    "--color-warning": "#8a5300",
+    "--color-warning-soft": "#fdf3dc",
+    "--color-success": "#17703f"
+  }
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs><filter id="s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/></filter>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0F9480"/><stop offset="1" stop-color="#065F53"/></linearGradient>
+<filter id="p" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#02332C" flood-opacity="0.35"/></filter></defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)" filter="url(#s)"/>
+<path filter="url(#p)" fill="#FFFFFF" d="M358 232 H618 L702 316 V756 a36 36 0 0 1 -36 36 H358 a36 36 0 0 1 -36 -36 V268 a36 36 0 0 1 36 -36Z"/>
+<path fill="#BFE3D8" d="M618 232 V292 a24 24 0 0 0 24 24 H702 Z"/>
+<rect x="372" y="282" width="188" height="34" rx="17" fill="#192E36"/>
+<path d="M392 372 V680 M392 440 H424 M392 560 H424 M392 680 H424" stroke="#9FB4BC" stroke-width="12" stroke-linecap="round" fill="none"/>
+<rect x="430" y="408" width="64" height="64" rx="16" fill="#4F56D9"/>
+<rect x="430" y="528" width="64" height="64" rx="16" fill="#087565"/>
+<rect x="430" y="648" width="64" height="64" rx="16" fill="#D2602A"/>
+<rect x="514" y="429" width="140" height="22" rx="11" fill="#C9D6DB"/>
+<rect x="514" y="549" width="110" height="22" rx="11" fill="#C9D6DB"/>
+<rect x="514" y="669" width="126" height="22" rx="11" fill="#C9D6DB"/>
+</svg>

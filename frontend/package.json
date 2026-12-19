@@ -1,0 +1,36 @@
+{
+  "name": "dossier-frontend",
+  "version": "0.1.0",
+  "scripts": {
+    "ng": "ng",
+    "start": "ng serve",
+    "dev": "ng serve",
+    "build": "ng build",
+    "build:dev": "ng build --configuration development",
+    "watch": "ng build --watch --configuration development",
+    "test": "ng test"
+  },
+  "private": true,
+  "dependencies": {
+    "@angular/common": "^22.3.2",
+    "@angular/compiler": "^22.3.2",
+    "@angular/core": "^22.3.2",
+    "@angular/forms": "^22.3.2",
+    "@angular/platform-browser": "^22.3.2",
+    "@phosphor-icons/web": "^2.1.2",
+    "@wailsio/runtime": "^3.1.0",
+    "pdfjs-dist": "^5.4.0",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.0",
+    "@angular/cli": "^22.3.0",
+    "@angular/compiler-cli": "^22.3.2",
+    "jsdom": "^31.0.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  },
+  "license": "MIT"
+}

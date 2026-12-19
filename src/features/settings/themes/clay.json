@@ -1,0 +1,32 @@
+{
+  "identifier": "clay",
+  "name": "Clay",
+  "appearance": "light",
+  "tokens": {
+    "--color-window": "#ebeae7",
+    "--color-sidebar": "#ebeae7",
+    "--color-paper": "#ffffff",
+    "--color-raised": "#ffffff",
+    "--color-field": "#ffffff",
+    "--color-toolbar": "#f6f5f3",
+    "--color-border": "#dcdad5",
+    "--color-border-strong": "#b9b4ac",
+    "--color-ink": "#2c2a28",
+    "--color-ink-strong": "#141312",
+    "--color-secondary": "#625d57",
+    "--color-subtle": "#7f7972",
+    "--color-accent": "#bb5933",
+    "--color-accent-strong": "#a24b28",
+    "--color-on-accent": "#ffffff",
+    "--color-selection": "rgba(189, 90, 51, 0.14)",
+    "--color-hover": "rgba(30, 25, 20, 0.05)",
+    "--color-active": "rgba(30, 25, 20, 0.09)",
+    "--color-danger": "#c23847",
+    "--color-warning": "#975a00",
+    "--color-success": "#1e7848",
+    "--color-chip": "#ebeae7",
+    "--color-code": "#f6f5f3",
+    "--color-warning-soft": "rgba(151, 90, 0, 0.12)",
+    "--color-mark": "rgba(151, 90, 0, 0.3)"
+  }
+}

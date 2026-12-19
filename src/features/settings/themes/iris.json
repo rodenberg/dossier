@@ -1,0 +1,32 @@
+{
+  "identifier": "iris",
+  "name": "Iris",
+  "appearance": "dark",
+  "tokens": {
+    "--color-window": "#131315",
+    "--color-sidebar": "#131315",
+    "--color-paper": "#1f1f23",
+    "--color-raised": "#26262b",
+    "--color-field": "#16161a",
+    "--color-toolbar": "#19191c",
+    "--color-border": "#313137",
+    "--color-border-strong": "#4a4a54",
+    "--color-ink": "#dcdce1",
+    "--color-ink-strong": "#f4f4f6",
+    "--color-secondary": "#a2a2ab",
+    "--color-subtle": "#7a7a84",
+    "--color-accent": "#8f81f7",
+    "--color-accent-strong": "#ab9ff9",
+    "--color-on-accent": "#130f2b",
+    "--color-selection": "rgba(143, 129, 247, 0.2)",
+    "--color-hover": "rgba(255, 255, 255, 0.05)",
+    "--color-active": "rgba(255, 255, 255, 0.09)",
+    "--color-danger": "#f27a8a",
+    "--color-warning": "#e8b46a",
+    "--color-success": "#63bf8f",
+    "--color-chip": "#26262b",
+    "--color-code": "#16161a",
+    "--color-warning-soft": "rgba(232, 180, 106, 0.12)",
+    "--color-mark": "rgba(232, 180, 106, 0.3)"
+  }
+}

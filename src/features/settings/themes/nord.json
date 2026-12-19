@@ -1,0 +1,32 @@
+{
+  "identifier": "nord",
+  "name": "Nord",
+  "appearance": "dark",
+  "tokens": {
+    "--color-window": "#242933",
+    "--color-sidebar": "#242933",
+    "--color-paper": "#353c4a",
+    "--color-raised": "#3b4252",
+    "--color-field": "#2a303b",
+    "--color-toolbar": "#2e3440",
+    "--color-border": "#444c5e",
+    "--color-border-strong": "#5a657d",
+    "--color-ink": "#d8dee9",
+    "--color-ink-strong": "#f1f3f7",
+    "--color-secondary": "#a7b1c1",
+    "--color-subtle": "#8792a6",
+    "--color-accent": "#88c0d0",
+    "--color-accent-strong": "#a3d4e0",
+    "--color-on-accent": "#2e3440",
+    "--color-selection": "rgba(136, 192, 208, 0.2)",
+    "--color-hover": "rgba(255, 255, 255, 0.05)",
+    "--color-active": "rgba(255, 255, 255, 0.09)",
+    "--color-danger": "#d5989e",
+    "--color-warning": "#ebcb8b",
+    "--color-success": "#a3be8c",
+    "--color-chip": "#3b4252",
+    "--color-code": "#2a303b",
+    "--color-warning-soft": "rgba(235, 203, 139, 0.12)",
+    "--color-mark": "rgba(235, 203, 139, 0.3)"
+  }
+}

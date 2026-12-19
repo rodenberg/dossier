@@ -1,0 +1,32 @@
+{
+  "identifier": "dossier-dark",
+  "name": "Dossier dark",
+  "appearance": "dark",
+  "tokens": {
+    "--color-window": "#0b0c0f",
+    "--color-sidebar": "#0b0c0f",
+    "--color-paper": "#1c1f25",
+    "--color-raised": "#20242b",
+    "--color-field": "#15171b",
+    "--color-toolbar": "#191c21",
+    "--color-border": "#2e323b",
+    "--color-border-strong": "#4d5562",
+    "--color-ink": "#edf4f5",
+    "--color-ink-strong": "#ffffff",
+    "--color-secondary": "#b2c5cb",
+    "--color-subtle": "#8a9aa2",
+    "--color-accent": "#72d9bf",
+    "--color-accent-strong": "#93e6d0",
+    "--color-on-accent": "#06231d",
+    "--color-selection": "#203e39",
+    "--color-hover": "rgba(255, 255, 255, 0.06)",
+    "--color-active": "rgba(255, 255, 255, 0.1)",
+    "--color-chip": "#2a2f38",
+    "--color-code": "#15171b",
+    "--color-mark": "#6b5a16",
+    "--color-danger": "#f0767d",
+    "--color-warning": "#e8b04b",
+    "--color-warning-soft": "#2a2314",
+    "--color-success": "#6fd39a"
+  }
+}

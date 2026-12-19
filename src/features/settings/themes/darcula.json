@@ -1,0 +1,32 @@
+{
+  "identifier": "darcula",
+  "name": "Darcula",
+  "appearance": "dark",
+  "tokens": {
+    "--color-window": "#1d1e1f",
+    "--color-sidebar": "#1d1e1f",
+    "--color-paper": "#313335",
+    "--color-raised": "#3c3f41",
+    "--color-field": "#2b2b2b",
+    "--color-toolbar": "#2b2b2b",
+    "--color-border": "#45484a",
+    "--color-border-strong": "#5d6265",
+    "--color-ink": "#c3cdd7",
+    "--color-ink-strong": "#eaedf1",
+    "--color-secondary": "#a5acb3",
+    "--color-subtle": "#8a8e91",
+    "--color-accent": "#cc7832",
+    "--color-accent-strong": "#e09550",
+    "--color-on-accent": "#1e1e1e",
+    "--color-selection": "rgba(204, 120, 50, 0.2)",
+    "--color-hover": "rgba(255, 255, 255, 0.05)",
+    "--color-active": "rgba(255, 255, 255, 0.09)",
+    "--color-danger": "#ff7b78",
+    "--color-warning": "#ffc66d",
+    "--color-success": "#90ab80",
+    "--color-chip": "#3c3f41",
+    "--color-code": "#2b2b2b",
+    "--color-warning-soft": "rgba(255, 198, 109, 0.12)",
+    "--color-mark": "rgba(255, 198, 109, 0.3)"
+  }
+}

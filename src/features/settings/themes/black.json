@@ -1,0 +1,32 @@
+{
+  "identifier": "black",
+  "name": "Black",
+  "appearance": "dark",
+  "tokens": {
+    "--color-window": "#000000",
+    "--color-sidebar": "#000000",
+    "--color-paper": "#0a0a0a",
+    "--color-raised": "#141414",
+    "--color-field": "#050505",
+    "--color-toolbar": "#0e0e0e",
+    "--color-border": "#222222",
+    "--color-border-strong": "#3e3e3e",
+    "--color-ink": "#d4d4d4",
+    "--color-ink-strong": "#ffffff",
+    "--color-secondary": "#8a8a8a",
+    "--color-subtle": "#666666",
+    "--color-accent": "#e6e6e6",
+    "--color-accent-strong": "#ffffff",
+    "--color-on-accent": "#000000",
+    "--color-selection": "rgba(230, 230, 230, 0.2)",
+    "--color-hover": "rgba(255, 255, 255, 0.06)",
+    "--color-active": "rgba(255, 255, 255, 0.11)",
+    "--color-danger": "#ff5f5f",
+    "--color-warning": "#ffd75f",
+    "--color-success": "#5fd787",
+    "--color-chip": "#141414",
+    "--color-code": "#050505",
+    "--color-warning-soft": "rgba(255, 215, 95, 0.12)",
+    "--color-mark": "rgba(255, 215, 95, 0.3)"
+  }
+}

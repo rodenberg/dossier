@@ -1,0 +1,55 @@
+:host {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+:host(.horizontal) {
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+}
+
+:host(:not(.horizontal)) {
+  left: 0;
+  right: 0;
+  height: 7px;
+  cursor: row-resize;
+}
+
+/* Only a small pill in the middle of the edge: neutral on hover, the accent
+   while dragging. No line, so the edge stays quiet. */
+.grip {
+  border-radius: 999px;
+  background: var(--color-subtle);
+  opacity: 0;
+  transition:
+    opacity var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
+}
+
+:host(.horizontal) .grip {
+  width: 3px;
+  height: 26px;
+}
+
+:host(:not(.horizontal)) .grip {
+  width: 26px;
+  height: 3px;
+}
+
+/* The delay keeps the pill hidden when the pointer only crosses the edge. */
+:host(:hover) .grip {
+  opacity: 0.55;
+  transition-delay: 100ms;
+}
+
+:host(.dragging) .grip {
+  background: var(--color-accent);
+  opacity: 1;
+  transition-delay: 0ms;
+}
