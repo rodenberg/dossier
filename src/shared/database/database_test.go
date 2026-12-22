@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-var allSchemas = []Schema{SchemaCatalog, SchemaLocal, SchemaDevice}
+var allSchemas = []Schema{SchemaCatalog, SchemaLocal, SchemaDevice, SchemaIndex}
 
 // expectedTables are the tables of the logical schema each database holds.
 var expectedTables = map[Schema][]string{
@@ -21,8 +21,9 @@ var expectedTables = map[Schema][]string{
 		"workspace", "settings", "assets", "entities", "tags", "projects", "project_aliases", "project_tags",
 		"folders", "folder_context", "files", "file_tags", "file_projects", "links", "pdf_pairs", "inbox_items", "scan_runs",
 	},
-	SchemaLocal:  {"search_documents", "scan_seen", "coverage", "jobs", "operations", "operation_steps", "activity"},
+	SchemaLocal:  {"scan_seen", "coverage", "jobs", "operations", "operation_steps", "activity"},
 	SchemaDevice: {"preferences"},
+	SchemaIndex:  {"dossier", "documents", "search_documents"},
 }
 
 func openAt(t *testing.T, path string, schema Schema) *sql.DB {
@@ -272,8 +273,8 @@ func TestCatalogEnforcesIntegrity(t *testing.T) {
 	}
 }
 
-func TestLocalSchemaSupportsSearchAndJobs(t *testing.T) {
-	connection, err := OpenInMemory(SchemaLocal)
+func TestIndexSchemaSupportsSearch(t *testing.T) {
+	connection, err := OpenInMemory(SchemaIndex)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,6 +291,14 @@ func TestLocalSchemaSupportsSearchAndJobs(t *testing.T) {
 	if count := queryInt(t, connection, `SELECT COUNT(*) FROM search_documents WHERE search_documents MATCH ?`, "d41d8cd98f00b204e9800998ecf8427e"); count != 0 {
 		t.Error("the source digest is part of the search text")
 	}
+}
+
+func TestLocalSchemaSupportsJobs(t *testing.T) {
+	connection, err := OpenInMemory(SchemaLocal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
 
 	insertJob := `INSERT INTO jobs (id, kind, path_key, input_hash, state) VALUES (?, 'pdf', 'projects/a.pdf', 'h1', ?)`
 	mustExec(t, connection, insertJob, "j1", "queued")

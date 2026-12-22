@@ -88,7 +88,13 @@ type Service struct {
 	publisher      eventbus.Publisher
 	requestPublish func(catalogMutation bool)
 	projects       Projects
-	index          Index
+	// records creates the tags and projects a meeting names.
+	records Records
+	// failures are the captures that could not be processed, by path.
+	failures map[string]captureFailure
+	// importing asks the next pass to import the journal.
+	importing bool
+	index     Index
 
 	// interval, poll and now are replaceable in tests.
 	interval time.Duration
@@ -124,7 +130,7 @@ func NewService(holder *session.Holder, publisher eventbus.Publisher, requestPub
 	}
 	return &Service{holder: holder, publisher: publisher, requestPublish: requestPublish, projects: projects, index: index,
 		interval: stabilityInterval, poll: pollInterval, now: time.Now, samples: map[string]sample{}, links: map[string]meetingLink{},
-		processing: map[string]bool{}}
+		processing: map[string]bool{}, failures: map[string]captureFailure{}}
 }
 
 // SetIndex wires the index refresh, which is created after this service.
@@ -132,6 +138,13 @@ func NewService(holder *session.Holder, publisher eventbus.Publisher, requestPub
 //wails:ignore
 func (service *Service) SetIndex(index Index) {
 	service.index = index
+}
+
+// SetRecords wires what creates the tags and projects a meeting names.
+//
+//wails:ignore
+func (service *Service) SetRecords(records Records) {
+	service.records = records
 }
 
 // SetStabilityInterval replaces the delay between samples, for tests.
@@ -151,9 +164,16 @@ func (service *Service) Start(current *session.Session) {
 	service.samples = map[string]sample{}
 	service.links = map[string]meetingLink{}
 	service.status = Status{}
+	service.failures = map[string]captureFailure{}
+	service.importing = true
 	service.mutex.Unlock()
 	if current.Writable() {
 		service.recover(current)
+		if service.records != nil {
+			if err := ensureCaptureFolders(current); err != nil {
+				slog.Warn("creating the capture folders", "error", err.Error())
+			}
+		}
 	}
 	service.Notify(current)
 	service.startPolling(current)
@@ -261,8 +281,19 @@ func (service *Service) Status() Status {
 func (service *Service) Process(current *session.Session) {
 	service.passing.Lock()
 	defer service.passing.Unlock()
+	service.mutex.Lock()
+	importing := service.importing
+	service.importing = false
+	service.mutex.Unlock()
+	if importing && current.Writable() {
+		service.importJournal(current)
+	}
+	capturing := service.processCaptures(current)
 	paths := current.Paths()
 	if paths.Inbox == "" {
+		if capturing > 0 {
+			service.schedule(current, service.interval)
+		}
 		return
 	}
 	before := reviewCount(current)
@@ -311,7 +342,7 @@ func (service *Service) Process(current *session.Session) {
 	}
 	// An unreadable file is tried again like one still being written: a
 	// permission can be granted without any event reaching the watcher.
-	if (waiting+unreadable > 0 || linking) && current.Writable() {
+	if (waiting+unreadable+capturing > 0 || linking) && current.Writable() {
 		service.schedule(current, service.interval)
 	}
 }

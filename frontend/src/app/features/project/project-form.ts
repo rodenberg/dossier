@@ -1,7 +1,11 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import type { Project } from '@backend/domain';
 import type { ProjectInput } from '@backend/features/catalog';
+import { ApplicationService } from '@backend/app';
+import { Service as Confluence } from '@backend/features/confluence';
+import { Service as Tickets } from '@backend/features/tickets';
 import { CatalogStore } from '@core/catalog-store';
+import { entityTree, indented } from '@core/entity-tree';
 import { Autofocus } from '@shared/autofocus';
 import { Icon } from '@shared/icon';
 import { IconUpload, type UploadedIcon } from '@shared/icon-upload';
@@ -87,15 +91,17 @@ function customValue(text: string): unknown {
           }
           <select id="project-entity" class="field" (change)="setEntity($any($event.target).value)">
             <option value="" [selected]="entityId() === ''">Unassigned</option>
-            @for (option of catalog.activeEntities(); track option.id) {
+            @for (node of entityOptions(); track node.entity.id) {
+              @let option = node.entity;
               <option [value]="option.id" [selected]="entityId() === option.id">
-                {{ option.name }}{{ option.isDefault ? ' (default)' : '' }}
+                {{ indented(node) }}{{ option.isDefault ? ' (default)' : '' }}
               </option>
             }
             <option [value]="newEntityValue" [selected]="entityId() === newEntityValue">
               Add entity…
             </option>
           </select>
+          <app-icon class="caret" name="chevronDown" [size]="12" />
         </div>
       </div>
       <label class="check">
@@ -123,6 +129,7 @@ function customValue(text: string): unknown {
       <label class="label" for="project-tags">Tags</label>
       <app-tag-input
         fieldId="project-tags"
+        prefix="@"
         [value]="tags()"
         [known]="catalog.tags()"
         (changed)="tags.set($event); touch()"
@@ -185,19 +192,46 @@ function customValue(text: string): unknown {
             id="project-ticket"
             class="field"
             placeholder="ES-785"
+            [disabled]="!ticketed()"
+            [attr.aria-describedby]="ticketed() ? null : 'project-ticket-hint'"
             [value]="ticket()"
             (input)="ticket.set($any($event.target).value); touch()"
           />
+          @if (!ticketed()) {
+            <p id="project-ticket-hint" class="muted">
+              Register a ticket system for the entity under Settings, Entities.
+            </p>
+          }
+        </div>
+        <div class="wide">
+          <label class="label" for="project-repo">Code folder</label>
+          <div class="with-button">
+            <input
+              id="project-repo"
+              class="field"
+              placeholder="~/Work/example"
+              [value]="repo()"
+              (input)="repo.set($any($event.target).value); touch()"
+            />
+            <button type="button" class="button small" (click)="chooseCode()">Choose…</button>
+          </div>
         </div>
         <div>
-          <label class="label" for="project-repo">Repository</label>
+          <label class="label" for="project-confluence">Confluence space</label>
           <input
-            id="project-repo"
+            id="project-confluence"
             class="field"
-            placeholder="~/Work/example"
-            [value]="repo()"
-            (input)="repo.set($any($event.target).value); touch()"
+            placeholder="ENG"
+            [disabled]="!documented()"
+            [attr.aria-describedby]="documented() ? null : 'project-confluence-hint'"
+            [value]="confluence()"
+            (input)="confluence.set($any($event.target).value); touch()"
           />
+          @if (!documented()) {
+            <p id="project-confluence-hint" class="muted">
+              Register Confluence for the entity under Settings, Entities.
+            </p>
+          }
         </div>
       </div>
       <div>
@@ -245,6 +279,18 @@ function customValue(text: string): unknown {
     }
   `,
   styles: `
+    .wide {
+      grid-column: 1 / -1;
+    }
+    .with-button input {
+      flex: 1;
+      min-width: 0;
+    }
+    .with-button {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -272,8 +318,19 @@ function customValue(text: string): unknown {
       left: 8px;
       pointer-events: none;
     }
+    /* The native macOS style ignores padding, so the tile would cover the name. */
+    .select select {
+      appearance: none;
+      padding-right: 28px;
+    }
     .select app-project-tile + select {
       padding-left: 34px;
+    }
+    .caret {
+      position: absolute;
+      right: 9px;
+      color: var(--color-secondary);
+      pointer-events: none;
     }
     .check {
       display: inline-flex;
@@ -321,6 +378,8 @@ function customValue(text: string): unknown {
   `,
 })
 export class ProjectForm {
+  protected readonly indented = indented;
+  protected readonly entityOptions = computed(() => entityTree(this.catalog.activeEntities()));
   /** The project being edited; absent for a new project. */
   readonly existing = input<Project | undefined>(undefined);
   /** The problem of the name, shown under its field. */
@@ -347,6 +406,15 @@ export class ProjectForm {
   protected readonly priority = signal('');
   protected readonly ticket = signal('');
   protected readonly repo = signal('');
+  protected readonly confluence = signal('');
+  /** The entities that have a Confluence site. */
+  private readonly confluenceEntities = signal<string[]>([]);
+  protected readonly documented = computed(() =>
+    this.confluenceEntities().includes(this.entityId()),
+  );
+  /** The entities that have a ticket system. */
+  private readonly ticketEntities = signal<string[]>([]);
+  protected readonly ticketed = computed(() => this.ticketEntities().includes(this.entityId()));
   protected readonly aliases = signal('');
   protected readonly custom = signal<CustomRow[]>([]);
   protected readonly moreOpen = signal(false);
@@ -384,6 +452,7 @@ export class ProjectForm {
     this.priority.set(project.priority);
     this.ticket.set(project.ticket);
     this.repo.set(project.repo);
+    this.confluence.set(project.confluence);
     this.aliases.set((project.aliases ?? []).join(', '));
     this.custom.set(
       Object.entries(project.custom ?? {}).map(([key, value]) => ({
@@ -397,6 +466,8 @@ export class ProjectForm {
 
   constructor() {
     queueMicrotask(() => this.load());
+    void Confluence.Entities().then((entities) => this.confluenceEntities.set(entities ?? []));
+    void Tickets.Entities().then((entities) => this.ticketEntities.set(entities ?? []));
   }
 
   protected touch(): void {
@@ -406,6 +477,14 @@ export class ProjectForm {
   protected setName(value: string): void {
     this.name.set(value);
     this.touch();
+  }
+
+  protected async chooseCode(): Promise<void> {
+    const chosen = await ApplicationService.ChooseFolder('Choose the code folder', '');
+    if (chosen) {
+      this.repo.set(chosen);
+      this.touch();
+    }
   }
 
   protected setEntity(value: string): void {
@@ -461,6 +540,7 @@ export class ProjectForm {
             color: '',
             iconId: '',
             isDefault: false,
+            parentId: '',
           }
         : null,
       personal: this.personal(),
@@ -471,6 +551,7 @@ export class ProjectForm {
       priority: this.priority(),
       ticket: this.ticket().trim(),
       repo: this.repo().trim(),
+      confluence: this.confluence().trim(),
       aliases: this.aliases()
         .split(',')
         .map((alias) => alias.trim())

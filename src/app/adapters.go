@@ -1,6 +1,7 @@
 package app
 
 import (
+	"dossier/src/domain"
 	"os/exec"
 	"runtime"
 
@@ -10,6 +11,7 @@ import (
 	"dossier/src/features/navigation"
 	"dossier/src/features/pdfconversion"
 	"dossier/src/features/settings"
+	"dossier/src/features/todos"
 	"dossier/src/features/workspace"
 	"dossier/src/shared/session"
 )
@@ -30,6 +32,7 @@ func (featureServices *services) dossierOpened(current *session.Session, setup *
 	featureServices.PDFConversion.Start(current)
 	featureServices.Intake.Start(current)
 	featureServices.Indexing.Start(current)
+	featureServices.Todos.Schedule()
 }
 
 // dossierClosing stops the background work of the dossier being left:
@@ -38,6 +41,7 @@ func (featureServices *services) dossierClosing(previous *session.Session) {
 	featureServices.Indexing.Stop(previous)
 	featureServices.Intake.Stop(previous)
 	featureServices.PDFConversion.Stop(previous)
+	featureServices.Todos.Stop(previous)
 }
 
 // rulesChanged follows a change of the ignore rules or mapped folders.
@@ -99,4 +103,15 @@ func openAddress(address string) error {
 		return exec.Command("rundll32", "url.dll,FileProtocolHandler", address).Start()
 	}
 	return exec.Command("xdg-open", address).Start()
+}
+
+// feedSources gathers what the data feeds are made from.
+type feedSources struct {
+	*catalog.Service
+	todos *todos.Service
+}
+
+// TodosOf returns the todos of a dossier.
+func (sources feedSources) TodosOf(current *session.Session) ([]domain.Todo, error) {
+	return sources.todos.TodosOf(current)
 }

@@ -54,9 +54,17 @@ Obsidian or a text editor must always work.
 - Nothing in a file is ever executed or used as a path without validation: frontmatter,
   JSON metadata, links and scripts are data.
 - Never open a database file the app does not own. Ownership is read from the SQLite
-  header (`database.ProbeHeader`) and the folder only receives closed snapshots.
-- The working catalog and the search cache live in Application Support; only closed,
-  verified snapshots are published to the dossier folder.
+  header (`database.ProbeHeader`).
+- The catalog (`dossier.db`) lives in Application Support with its backups. The dossier
+  folder holds only `index.db`, which is derived from the files: never put anything in it
+  that a scan cannot rebuild (rollback journal, one file).
+
+## Schema changes
+
+Every change to the database schema updates the "Database schema" section of
+`README.md` in the same change: tables, columns, notes, relationships and the
+latest migration name. `src/shared/database/readme_test.go` checks the names,
+types and latest migrations; the notes and relationships are checked by review.
 
 ## Naming
 

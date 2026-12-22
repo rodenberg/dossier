@@ -88,14 +88,14 @@ export function PreviewRules(patternsText: string): $CancellablePromise<$models.
 }
 
 /**
- * Publication returns the state of the dossier database in the folder.
+ * Publication returns the state of the catalog backup.
  */
 export function Publication(): $CancellablePromise<$models.Publication> {
     return $Call.ByID(1217618020);
 }
 
 /**
- * PublishSnapshot publishes the catalog into the dossier folder now.
+ * PublishSnapshot backs up the catalog now.
  */
 export function PublishSnapshot(): $CancellablePromise<$models.Publication> {
     return $Call.ByID(116402189);
@@ -117,17 +117,7 @@ export function Reopen(): $CancellablePromise<$models.State> {
 }
 
 /**
- * ResolvePublication ends a paused publication with an explicit choice.
- * "keepLocal" publishes this Mac's catalog; "useFolder" takes the one in
- * the folder. Either way the other version is kept as a local backup, so
- * both stay recoverable and nothing is merged automatically.
- */
-export function ResolvePublication(mutation: domain$0.Mutation, choice: string): $CancellablePromise<$models.State> {
-    return $Call.ByID(3826017300, mutation, choice);
-}
-
-/**
- * RestoreBackup replaces the working catalog with a verified local backup.
+ * RestoreBackup replaces the catalog with a verified local backup.
  * The current catalog is kept as a backup first.
  */
 export function RestoreBackup(mutation: domain$0.Mutation, name: string): $CancellablePromise<$models.State> {

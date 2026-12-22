@@ -22,7 +22,7 @@ import { WorkspaceStore } from '@core/workspace-store';
               {{ file.path }} · {{ file.size / 1024 | number: '1.0-1' }} KB ·
               {{ file.modified | date: 'medium' }}
               @if (file.rule) {
-                · rule “{{ file.rule }}”
+                · {{ file.rule }}
               }
             </span>
             @if (file.reason) {

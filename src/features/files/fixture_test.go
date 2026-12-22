@@ -70,6 +70,10 @@ func (fake *fakeProjects) AfterMove(current *session.Session, newPath string) er
 	return fake.afterMoveError
 }
 
+func (fake *fakeProjects) AfterRename(*session.Session, string, string) error {
+	return nil
+}
+
 func (fake *fakeProjects) EnsureFolderSidecar(current *session.Session, folderPath string) error {
 	fake.ensured = append(fake.ensured, folderPath)
 	return nil

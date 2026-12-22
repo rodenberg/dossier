@@ -2,12 +2,15 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Service as Navigation } from '@backend/features/navigation';
 import type { Entry } from '@backend/features/navigation';
 import { Service as Settings } from '@backend/features/settings';
+import { CatalogStore } from './catalog-store';
+import { GROUP_PREFIX, groupByEntity, groupsOf, type EntityGroup } from './entity-groups';
 import { onRuntimeEvent } from '@core/runtime/runtime-events';
-import { ancestors, isWithin } from './paths';
+import { ancestors, isWithin, samePath } from './paths';
 import { WorkspaceStore } from './workspace-store';
 
 const PAGE_SIZE = 2000;
 const SAVE_DELAY_MILLISECONDS = 600;
+const CLOSED_GROUPS_KEY = 'closedEntityGroups';
 
 /** One visible row of the tree. */
 export interface TreeRow {
@@ -17,6 +20,8 @@ export interface TreeRow {
   expanded: boolean;
   /** A collapsed folder that holds the current selection. */
   containsSelection: boolean;
+  /** Set on a row that stands for an entity instead of a file or folder. */
+  group?: EntityGroup;
 }
 
 /** What is selected: a folder or a file. */
@@ -40,6 +45,9 @@ export class TreeStore {
   /** The row that has keyboard focus, separate from the selection. */
   readonly focusedPath = signal('');
   readonly sidebarWidth = signal(250);
+  private readonly catalog = inject(CatalogStore);
+  /** Entity groups are open unless they were closed. */
+  private readonly closedGroups = signal(readClosedGroups());
   readonly loading = signal(false);
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private loadedSequence = 0;
@@ -50,22 +58,47 @@ export class TreeStore {
     const children = this.children();
     const expanded = this.expanded();
     const selected = this.selection()?.path;
+    const projectsFolder = this.workspace.state().paths?.projects;
+    const add = (entry: Entry, depth: number) => {
+      const isExpanded = entry.folder && expanded.has(entry.path);
+      rows.push({
+        entry,
+        depth,
+        expanded: isExpanded,
+        containsSelection:
+          entry.folder &&
+          !isExpanded &&
+          selected !== undefined &&
+          selected !== entry.path &&
+          isWithin(selected, entry.path),
+      });
+      if (isExpanded) {
+        visit(entry.path, depth + 1);
+      }
+    };
     const visit = (folder: string, depth: number) => {
-      for (const entry of children.get(folder) ?? []) {
-        const isExpanded = entry.folder && expanded.has(entry.path);
-        rows.push({
-          entry,
-          depth,
-          expanded: isExpanded,
-          containsSelection:
-            entry.folder &&
-            !isExpanded &&
-            selected !== undefined &&
-            selected !== entry.path &&
-            isWithin(selected, entry.path),
-        });
-        if (isExpanded) {
-          visit(entry.path, depth + 1);
+      const entries = children.get(folder) ?? [];
+      if (!folder || !samePath(folder, projectsFolder ?? '') || !this.catalog.entities().length) {
+        for (const entry of entries) add(entry, depth);
+        return;
+      }
+      const grouped = groupByEntity(
+        entries,
+        this.catalog.entities(),
+        this.catalog.projects(),
+        this.closedGroups(),
+      );
+      for (const { entry, level, group, closed } of grouped) {
+        if (group) {
+          rows.push({
+            entry,
+            group,
+            depth: depth + level,
+            expanded: !closed,
+            containsSelection: false,
+          });
+        } else {
+          add(entry, depth + level);
         }
       }
     };
@@ -94,6 +127,8 @@ export class TreeStore {
       this.expanded.set(new Set());
       return;
     }
+    // The projects folder is grouped by entity.
+    void this.catalog.reload().catch(() => undefined);
     const layout = await Settings.Layout();
     if (this.workspace.sequence() !== sequence) return;
     this.sidebarWidth.set(layout.sidebarWidth);
@@ -171,6 +206,10 @@ export class TreeStore {
 
   /** Opens a folder in place; the other branches stay as they are. */
   async expand(folder: string): Promise<void> {
+    if (folder.startsWith(GROUP_PREFIX)) {
+      this.setGroup(folder, false);
+      return;
+    }
     if (folder === '') {
       return;
     }
@@ -184,6 +223,10 @@ export class TreeStore {
   }
 
   collapse(folder: string): void {
+    if (folder.startsWith(GROUP_PREFIX)) {
+      this.setGroup(folder, true);
+      return;
+    }
     this.expanded.update((expanded) => {
       const next = new Set(expanded);
       next.delete(folder);
@@ -193,7 +236,10 @@ export class TreeStore {
   }
 
   async toggle(folder: string): Promise<void> {
-    if (this.expanded().has(folder)) {
+    const open = folder.startsWith(GROUP_PREFIX)
+      ? !this.closedGroups().has(folder)
+      : this.expanded().has(folder);
+    if (open) {
       this.collapse(folder);
     } else {
       await this.expand(folder);
@@ -218,6 +264,25 @@ export class TreeStore {
       if (this.workspace.sequence() !== sequence) return;
       await this.expand(folder).catch(() => undefined);
     }
+    // The groups above a project open too.
+    const projects = this.catalog.projects();
+    const project = projects.find((found) => found.rootPath && isWithin(path, found.rootPath));
+    if (project) {
+      for (const group of groupsOf(this.catalog.entities(), project.entity?.id ?? '')) {
+        this.setGroup(group, false);
+      }
+    }
+  }
+
+  private setGroup(path: string, closed: boolean): void {
+    const next = new Set(this.closedGroups());
+    if (closed) {
+      next.add(path);
+    } else {
+      next.delete(path);
+    }
+    this.closedGroups.set(next);
+    localStorage.setItem(CLOSED_GROUPS_KEY, JSON.stringify([...next]));
   }
 
   select(path: string, folder: boolean): void {
@@ -272,5 +337,13 @@ export class TreeStore {
         settingsSection: '',
       }).catch(() => undefined);
     }, SAVE_DELAY_MILLISECONDS);
+  }
+}
+
+function readClosedGroups(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(CLOSED_GROUPS_KEY) ?? '[]'));
+  } catch {
+    return new Set();
   }
 }

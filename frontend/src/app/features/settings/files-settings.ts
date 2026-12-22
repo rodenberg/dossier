@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Service as Indexing } from '@backend/features/indexing';
+import { Service as Sandbox } from '@backend/features/sandbox';
 import { Service as Settings } from '@backend/features/settings';
 import type { Files } from '@backend/features/settings';
 import { Service as Workspace } from '@backend/features/workspace';
@@ -94,6 +95,38 @@ import { Toggle } from '@shared/toggle';
       </div>
     </div>
 
+    <h3>Root folder</h3>
+    <div class="card block">
+      <div>
+        <label class="title" for="allowed-root">Allowed at the root</label>
+        <p class="hint">
+          One file or folder name per line. Anything else at the root is moved to the sandbox, and
+          removed to the Trash after 90 days there. The sandbox, projects, inbox and capture folders
+          and agents.md are always allowed.
+        </p>
+      </div>
+      <textarea
+        id="allowed-root"
+        class="field"
+        rows="6"
+        spellcheck="false"
+        [disabled]="!workspace.writable()"
+        [value]="allowed()"
+        (input)="allowed.set($any($event.target).value)"
+      ></textarea>
+      <div class="row">
+        <span class="grow"></span>
+        <button
+          type="button"
+          class="button"
+          [disabled]="!workspace.writable()"
+          (click)="saveAllowed()"
+        >
+          Save list
+        </button>
+      </div>
+    </div>
+
     <h3>Automation</h3>
     <div class="card">
       <div class="line">
@@ -129,7 +162,32 @@ import { Toggle } from '@shared/toggle';
           <button type="button" class="button primary" (click)="reindex()">
             <app-icon name="refresh" [size]="14" /> Re-index
           </button>
+          <button
+            type="button"
+            class="button"
+            title="Empty index.db and build it again from your files"
+            (click)="rebuild()"
+          >
+            Rebuild index
+          </button>
         }
+      </div>
+      <div class="line">
+        <div class="text">
+          <label class="title" for="index-interval">Check for changes every (minutes)</label>
+          <span class="hint">
+            Reads new and changed files and drops deleted ones. 0 turns the timer off.
+          </span>
+        </div>
+        <input
+          id="index-interval"
+          class="field interval"
+          type="number"
+          min="0"
+          max="1440"
+          [value]="interval()"
+          (change)="setInterval($any($event.target).value)"
+        />
       </div>
     </div>
     @if (failure()) {
@@ -137,6 +195,11 @@ import { Toggle } from '@shared/toggle';
     }
   `,
   styleUrl: './settings-card.css',
+  styles: `
+    .interval {
+      width: 90px;
+    }
+  `,
 })
 export class FilesSettings {
   protected readonly workspace = inject(WorkspaceStore);
@@ -179,7 +242,37 @@ export class FilesSettings {
     return `${status.scanned.toLocaleString()} files checked / ${status.added} added / ${status.changed} updated / ${status.removed} removed`;
   });
 
+  protected readonly interval = signal(15);
+  protected readonly allowed = signal('');
+
+  protected async saveAllowed(): Promise<void> {
+    this.failure.set('');
+    try {
+      await Sandbox.SetAllowed(this.workspace.mutation().workspaceId, this.allowed().split('\n'));
+      await this.loadAllowed();
+      this.toasts.show('Saved the allowed list', 'success');
+    } catch (error) {
+      this.failure.set(readFailure(error).message);
+    }
+  }
+
+  private async loadAllowed(): Promise<void> {
+    this.allowed.set(((await Sandbox.Allowed()) ?? []).join('\n'));
+  }
+
+  protected async setInterval(value: string): Promise<void> {
+    this.failure.set('');
+    try {
+      await Indexing.SetInterval(value.trim() === '' ? -1 : Math.round(Number(value)));
+    } catch (error) {
+      this.failure.set(readFailure(error).message);
+    }
+    this.interval.set(await Indexing.Interval());
+  }
+
   constructor() {
+    void this.loadAllowed();
+    void Indexing.Interval().then((minutes) => this.interval.set(minutes));
     void this.load();
     void this.index.reload();
   }
@@ -247,6 +340,15 @@ export class FilesSettings {
   protected async reindex(): Promise<void> {
     try {
       await Indexing.StartScan();
+      await this.index.reload();
+    } catch (error) {
+      this.toasts.showFailure(error);
+    }
+  }
+
+  protected async rebuild(): Promise<void> {
+    try {
+      await Indexing.Regenerate();
       await this.index.reload();
     } catch (error) {
       this.toasts.showFailure(error);

@@ -218,7 +218,7 @@ func purgeExcluded(current *session.Session) error {
 		return err
 	}
 	for _, row := range hiddenFiles {
-		_, _ = current.Local.Exec(`DELETE FROM search_documents WHERE rowid = ?`, row.identifier)
+		_ = database.RemoveDocument(current.Index, row.identifier)
 		_, _ = current.Local.Exec(`DELETE FROM coverage WHERE path_key = ?`, current.Key(row.path))
 	}
 	return nil

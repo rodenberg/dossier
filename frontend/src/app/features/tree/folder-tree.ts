@@ -1,8 +1,10 @@
 import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Service as Catalog } from '@backend/features/catalog';
 import { Service as Files } from '@backend/features/files';
 import { Actions } from '@core/actions';
+import { CatalogStore } from '@core/catalog-store';
 import { MenuStore } from '@core/menu-store';
-import { parentPath } from '@core/paths';
+import { parentPath, samePath } from '@core/paths';
 import { ToastStore } from '@core/toast-store';
 import { TreeStore, type TreeRow } from '@core/tree-store';
 import { UiStore } from '@core/ui-store';
@@ -89,22 +91,20 @@ export function splitName(name: string, folder: boolean): [string, string] {
           [attr.aria-expanded]="row.entry.folder && row.entry.expandable ? row.expanded : null"
           [attr.aria-selected]="isSelected(row)"
           [attr.aria-label]="accessibleName(row)"
-          [attr.aria-description]="row.entry.path"
-          [attr.title]="
-            row.entry.name +
-            '
-' +
-            row.entry.path
-          "
+          [attr.aria-description]="row.group ? null : row.entry.path"
+          [attr.title]="row.group ? row.entry.name : row.entry.name + ' — ' + row.entry.path"
           [attr.tabindex]="tabStop() === row.entry.path ? 0 : -1"
+          [class.project]="row.entry.project"
+          [class.group]="row.group"
+          [class.sandbox]="row.entry.sandbox"
           [class.selected]="isSelected(row)"
           [class.holds-selection]="row.containsSelection"
           [class.drop-valid]="dropTarget() === row.entry.path && !dropProblem()"
           [class.drop-invalid]="dropTarget() === row.entry.path && dropProblem()"
           [style.--depth]="row.depth"
-          draggable="true"
+          [attr.draggable]="!row.group"
           data-file-drop-target
-          [attr.data-drop-folder]="row.entry.folder ? row.entry.path : parentOf(row.entry.path)"
+          [attr.data-drop-folder]="folderOf(row)"
           (click)="activate(row)"
           (focus)="tree.focusedPath.set(row.entry.path)"
           (contextmenu)="openMenu($event, row)"
@@ -112,7 +112,7 @@ export function splitName(name: string, folder: boolean): [string, string] {
           (dragend)="clearDrag()"
           (dragover)="onDragOver($event, row)"
           (dragleave)="onDragLeave(row)"
-          (drop)="onDrop($event, row.entry.folder ? row.entry.path : parentOf(row.entry.path))"
+          (drop)="onRowDrop($event, row)"
         >
           @for (level of guides(row.depth); track level) {
             <span class="guide" [style.left.px]="guideOffset(level)"></span>
@@ -130,7 +130,9 @@ export function splitName(name: string, folder: boolean): [string, string] {
           } @else {
             <span class="disclosure"></span>
           }
-          @if (row.entry.project; as project) {
+          @if (row.group; as group) {
+            <span class="dot" [style.background]="group.color || 'var(--color-subtle)'"></span>
+          } @else if (row.entry.project; as project) {
             <app-project-tile
               [initial]="project.initial"
               [color]="project.color"
@@ -155,15 +157,17 @@ export function splitName(name: string, folder: boolean): [string, string] {
           @if (dropTarget() === row.entry.path) {
             <span class="drop-note">{{ dropProblem() || 'Move to ' + row.entry.label }}</span>
           }
-          <button
-            type="button"
-            class="row-action"
-            tabindex="-1"
-            [attr.aria-label]="'Actions for ' + row.entry.label"
-            (click)="openMenu($event, row)"
-          >
-            <app-icon name="more" [size]="14" />
-          </button>
+          @if (!row.group) {
+            <button
+              type="button"
+              class="row-action"
+              tabindex="-1"
+              [attr.aria-label]="'Actions for ' + row.entry.label"
+              (click)="openMenu($event, row)"
+            >
+              <app-icon name="more" [size]="14" />
+            </button>
+          }
         </div>
         @if (ui.newFolderParent() === row.entry.path && row.entry.folder) {
           <div class="row editing" [style.--depth]="row.depth + 1">
@@ -216,10 +220,30 @@ export function splitName(name: string, folder: boolean): [string, string] {
       content-visibility: auto;
       contain-intrinsic-size: auto var(--row-height);
     }
+    .row.project {
+      font-size: 12px;
+    }
+    .row.group {
+      color: var(--color-secondary);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .dot {
+      flex: none;
+      width: 8px;
+      height: 8px;
+      margin: 0 5px;
+      border-radius: 50%;
+    }
     .row:hover {
       background: var(--color-hover);
     }
     /* Selection: mint fill, a 3px teal rail and a stronger weight. */
+    /* The sandbox is set apart: nothing in it is indexed or kept. */
+    .row.sandbox,
+    .row.sandbox app-icon {
+      color: var(--color-warning);
+    }
     .row.selected {
       background: var(--color-selection);
       font-weight: 600;
@@ -361,17 +385,18 @@ export class FolderTree {
   private readonly actions = inject(Actions);
   private readonly toasts = inject(ToastStore);
   private readonly workspace = inject(WorkspaceStore);
+  private readonly catalog = inject(CatalogStore);
   private readonly list = viewChild<ElementRef<HTMLElement>>('list');
 
   protected readonly dropTarget = signal<string | undefined>(undefined);
   protected readonly dropProblem = signal('');
   protected readonly announcement = signal('');
-  private dragged: { path: string; folder: boolean } | undefined;
+  private dragged: { path: string; folder: boolean; projectId?: string } | undefined;
   private springTimer: ReturnType<typeof setTimeout> | undefined;
   private typed = '';
   private typedAt = 0;
   private readonly selectedPath = computed(() =>
-    ['review', 'inbox'].includes(this.view.target()?.kind ?? '')
+    ['review', 'inbox', 'journal', 'todo'].includes(this.view.target()?.kind ?? '')
       ? undefined
       : this.tree.selection()?.path,
   );
@@ -445,7 +470,7 @@ export class FolderTree {
 
   /** The file type and the name, read once. */
   protected accessibleName(row: TreeRow): string {
-    const kind = row.entry.project ? 'Project' : row.entry.type.label;
+    const kind = row.group ? 'Entity' : row.entry.project ? 'Project' : row.entry.type.label;
     return `${row.entry.label}, ${kind}`;
   }
 
@@ -462,7 +487,9 @@ export class FolderTree {
    * open folder closes it again and leaves its page in the reader.
    */
   protected activate(row: TreeRow): void {
-    if (row.entry.folder && row.expanded && this.isSelected(row)) {
+    if (row.group) {
+      void this.tree.toggle(row.entry.path);
+    } else if (row.entry.folder && row.expanded && this.isSelected(row)) {
       this.tree.collapse(row.entry.path);
     } else if (row.entry.folder) {
       void this.view.openFolder(row.entry.path);
@@ -480,8 +507,11 @@ export class FolderTree {
   protected openMenu(event: MouseEvent, row: TreeRow): void {
     event.preventDefault();
     event.stopPropagation();
+    if (row.group) {
+      return;
+    }
     const origin = document.getElementById(this.rowId(row.entry.path));
-    const items = this.actions.entryItems(row.entry, row.entry.project?.id);
+    const items = this.actions.entryItems(row.entry);
     if (event.type === 'contextmenu') {
       this.menus.openAt(event.clientX, event.clientY, items, origin);
     } else {
@@ -538,9 +568,10 @@ export class FolderTree {
         if (row.expanded) {
           this.tree.collapse(row.entry.path);
         } else {
-          const parent = rows.findIndex(
-            (candidate) => candidate.entry.path === parentPath(row.entry.path),
-          );
+          let parent = index - 1;
+          while (parent >= 0 && rows[parent].depth >= row.depth) {
+            parent--;
+          }
           if (parent >= 0) {
             focusAt(parent);
           }
@@ -571,8 +602,8 @@ export class FolderTree {
 
   private openRowMenu(row: TreeRow): void {
     const element = document.getElementById(this.rowId(row.entry.path));
-    if (element) {
-      this.menus.openBelow(element, this.actions.entryItems(row.entry, row.entry.project?.id));
+    if (element && !row.group) {
+      this.menus.openBelow(element, this.actions.entryItems(row.entry));
     }
   }
 
@@ -598,7 +629,11 @@ export class FolderTree {
   }
 
   protected onDragStart(event: DragEvent, row: TreeRow): void {
-    this.dragged = { path: row.entry.path, folder: row.entry.folder };
+    this.dragged = {
+      path: row.entry.path,
+      folder: row.entry.folder,
+      projectId: row.entry.project?.id,
+    };
     event.dataTransfer?.setData(DRAG_TYPE, row.entry.path);
     event.dataTransfer?.setData('text/plain', row.entry.path);
     if (event.dataTransfer) {
@@ -612,9 +647,16 @@ export class FolderTree {
     }
     event.preventDefault();
     event.stopPropagation();
-    const folder = row.entry.folder ? row.entry.path : parentPath(row.entry.path);
+    const entityId = this.entityUnder(row);
     const target = row.entry.folder ? row.entry.path : undefined;
-    const problem = this.actions.dropProblem(this.dragged.path, this.dragged.folder, folder);
+    const problem =
+      entityId === undefined
+        ? row.group
+          ? 'Only projects belong to an entity'
+          : this.actions.dropProblem(this.dragged.path, this.dragged.folder, this.folderOf(row))
+        : entityId === this.entityOf(this.dragged.projectId)
+          ? 'Already here'
+          : '';
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = problem ? 'none' : 'move';
     }
@@ -636,6 +678,73 @@ export class FolderTree {
   protected onRootDragOver(event: DragEvent): void {
     if (this.dragged) {
       event.preventDefault();
+    }
+  }
+
+  /** The folder a drop on a row goes into; a group stands in the projects folder. */
+  protected folderOf(row: TreeRow): string {
+    if (row.group) {
+      return this.workspace.state().paths.projects;
+    }
+    return row.entry.folder ? row.entry.path : parentPath(row.entry.path);
+  }
+
+  /**
+   * The entity a dragged project would join on this row: that of a group, or
+   * of another project listed under one. Undefined when the drop moves files.
+   */
+  private entityUnder(row: TreeRow): string | undefined {
+    const dragged = this.dragged;
+    if (!dragged?.projectId) {
+      return undefined;
+    }
+    if (row.group) {
+      return row.group.entityId;
+    }
+    const listed = samePath(parentPath(row.entry.path), this.workspace.state().paths.projects);
+    return row.entry.project && listed && row.entry.path !== dragged.path
+      ? this.entityOf(row.entry.project.id)
+      : undefined;
+  }
+
+  private entityOf(projectId: string | undefined): string {
+    return this.catalog.project(projectId ?? '')?.entity?.id ?? '';
+  }
+
+  protected onRowDrop(event: DragEvent, row: TreeRow): void {
+    const entityId = this.entityUnder(row);
+    const projectId = this.dragged?.projectId;
+    if (entityId === undefined && !(this.dragged && row.group)) {
+      this.onDrop(event, this.folderOf(row));
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.clearDrag();
+    if (entityId !== undefined && projectId && entityId !== this.entityOf(projectId)) {
+      void this.moveToEntity(projectId, entityId);
+    }
+  }
+
+  /** Writes the new entity into the project file, which is then indexed again. */
+  private async moveToEntity(projectId: string, entityId: string): Promise<void> {
+    const project = this.catalog.project(projectId);
+    if (!project) {
+      return;
+    }
+    try {
+      await Catalog.SetProjectEntity(
+        this.workspace.mutation(project.revision),
+        projectId,
+        entityId,
+      );
+      await this.catalog.reload();
+      const name = this.catalog.entities().find((entity) => entity.id === entityId)?.name;
+      const message = `Moved ${project.displayName} to ${name ?? 'unknown'}`;
+      this.toasts.show(message, 'success');
+      this.announcement.set(message);
+    } catch (error) {
+      this.toasts.showFailure(error);
     }
   }
 

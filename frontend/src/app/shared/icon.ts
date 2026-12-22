@@ -26,6 +26,7 @@ const ICON_GLYPHS = {
   search: '\u{e30c}', // magnifying-glass
   zoomIn: '\u{e310}', // magnifying-glass-plus
   zoomOut: '\u{e30e}', // magnifying-glass-minus
+  sparkle: '\u{e6a2}', // sparkle
   filter: '\u{e268}', // funnel-simple
   tray: '\u{e4aa}', // tray
   sliders: '\u{e434}', // sliders-horizontal

@@ -1,6 +1,7 @@
 package indexing
 
 import (
+	"dossier/src/shared/database"
 	"fmt"
 	"os"
 	"strings"
@@ -461,7 +462,7 @@ func TestQuiescentRescanChangesNothing(t *testing.T) {
 			"folders":          tableRows(t, catalog, `SELECT * FROM folders ORDER BY path_key`),
 			"links":            tableRows(t, catalog, `SELECT * FROM links ORDER BY source_id, ordinal`),
 			"file_tags":        tableRows(t, catalog, `SELECT * FROM file_tags ORDER BY file_id, tag_id`),
-			"search_documents": tableRows(t, local, `SELECT rowid, title, headings, body, source_md5, parser_version FROM search_documents ORDER BY rowid`),
+			"search_documents": tableRows(t, fixture.dossier.Session.Index, `SELECT rowid, title, headings, body, source_md5, parser_version FROM search_documents ORDER BY rowid`),
 			"coverage":         tableRows(t, local, `SELECT * FROM coverage ORDER BY path_key`),
 			"jobs":             tableRows(t, local, `SELECT * FROM jobs ORDER BY id`),
 		}
@@ -1026,7 +1027,7 @@ func TestScanWritesInBatches(t *testing.T) {
 		t.Fatalf("expected %d rows, found %d", files, count)
 	}
 	var documents int
-	if err := fixture.dossier.Session.Local.QueryRow(`SELECT count(*) FROM search_documents`).Scan(&documents); err != nil {
+	if err := fixture.dossier.Session.Index.QueryRow(`SELECT count(*) FROM search_documents`).Scan(&documents); err != nil {
 		t.Fatal(err)
 	}
 	if documents != files {
@@ -1085,7 +1086,7 @@ func (fixture *scanFixture) linkTarget(sourcePath string, ordinal int) int64 {
 func (fixture *scanFixture) orphanDocuments() []string {
 	fixture.t.Helper()
 	var orphans []string
-	for _, identifier := range tableRows(fixture.t, fixture.dossier.Session.Local, `SELECT rowid FROM search_documents ORDER BY rowid`) {
+	for _, identifier := range tableRows(fixture.t, fixture.dossier.Session.Index, `SELECT rowid FROM search_documents ORDER BY rowid`) {
 		if fixture.dossier.Count(`SELECT count(*) FROM files WHERE id = ?`, identifier) == 0 {
 			orphans = append(orphans, identifier)
 		}
@@ -1114,4 +1115,32 @@ func contains(values []string, wanted string) bool {
 // padded formats a number so names sort in numeric order.
 func padded(number int) string {
 	return fmt.Sprintf("%04d", number)
+}
+
+func TestContentIndexRebuildsFromTheFiles(t *testing.T) {
+	fixture := newScanFixture(t)
+	fixture.dossier.Write("notes/otter.md", "# Otters\n\nThey hold hands.\n")
+	fixture.expectComplete(fixture.fullScan())
+	before := fixture.matches("otters")
+	if len(before) != 1 {
+		t.Fatalf("the note is not searchable: %v", before)
+	}
+
+	// An emptied index is refilled by an ordinary scan, files unchanged.
+	if err := database.ClearIndex(fixture.dossier.Session.Index); err != nil {
+		t.Fatal(err)
+	}
+	fixture.service.Rescan(fixture.dossier.Session)
+	fixture.service.finished.Wait()
+	if after := fixture.matches("otters"); len(after) != 1 {
+		t.Errorf("a scan did not rebuild the entry: %v", after)
+	}
+
+	if _, err := fixture.service.Regenerate(); err != nil {
+		t.Fatal(err)
+	}
+	fixture.service.finished.Wait()
+	if after := fixture.matches("otters"); len(after) != 1 {
+		t.Errorf("regenerating lost the entry: %v", after)
+	}
 }

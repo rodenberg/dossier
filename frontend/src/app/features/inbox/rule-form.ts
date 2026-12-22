@@ -17,39 +17,31 @@ import type { Rule } from '@backend/features/intake';
       <label class="label">
         Processing
         <select class="field" (change)="set('kind', $event)">
-          <option value="meeting" [selected]="rule.kind === 'meeting'">Meeting document</option>
           <option value="script" [selected]="rule.kind === 'script'">Run a script</option>
           <option value="instructions" [selected]="rule.kind === 'instructions'">
-            Follow instructions (Claude)
+            Follow instructions (model)
           </option>
         </select>
       </label>
-      @if (rule.kind === 'meeting') {
-        <p class="hint">
-          Reads recipients, attendees or participants as people, and links projects whose name,
-          alias or ticket appears in tags.
+      @if (rule.kind === 'instructions') {
+        <p class="notice">
+          Each matching file is read by the model chosen under Settings, Models. With the Claude
+          command its content is sent to Claude; with Ollama or Strata it stays on this Mac.
         </p>
-      } @else {
-        @if (rule.kind === 'instructions') {
-          <p class="notice">
-            The content of each matching file is sent to Claude through the claude command on this
-            Mac.
-          </p>
-        }
-        <label class="label">
-          {{ rule.kind === 'script' ? 'Script path' : 'Command (optional, defaults to claude)' }}
-          <input class="field" [value]="rule.command" (input)="set('command', $event)" />
-        </label>
-        <label class="label">
-          {{ rule.kind === 'script' ? 'Notes passed to the script (optional)' : 'Instructions' }}
-          <textarea
-            class="field"
-            rows="5"
-            [value]="rule.instructions"
-            (input)="set('instructions', $event)"
-          ></textarea>
-        </label>
       }
+      <label class="label">
+        {{ rule.kind === 'script' ? 'Script path' : 'Command (optional, defaults to claude)' }}
+        <input class="field" [value]="rule.command" (input)="set('command', $event)" />
+      </label>
+      <label class="label">
+        {{ rule.kind === 'script' ? 'Notes passed to the script (optional)' : 'Instructions' }}
+        <textarea
+          class="field"
+          rows="5"
+          [value]="rule.instructions"
+          (input)="set('instructions', $event)"
+        ></textarea>
+      </label>
       <label class="label">
         Destination folder (empty: the folder of the matched project)
         <input class="field" [value]="rule.destination" (input)="set('destination', $event)" />

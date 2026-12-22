@@ -76,7 +76,7 @@ func observe(current *session.Session, relativePath string, information fs.FileI
 		observed.state, observed.code = observedUnavailable, "ONLINE_ONLY"
 		return observed
 	}
-	if !alwaysHash && known != nil && known.size == observed.size && known.mtime == observed.mtime {
+	if !alwaysHash && known != nil && !known.stale && known.size == observed.size && known.mtime == observed.mtime {
 		observed.md5 = known.md5
 		return observed
 	}
@@ -104,7 +104,7 @@ func observe(current *session.Session, relativePath string, information fs.FileI
 	}
 	observed.md5 = digest
 	observed.changed = known == nil || known.md5 != digest
-	if observed.changed {
+	if observed.changed || known.stale {
 		observed.extracted = extract(absolute, relativePath)
 	}
 	return observed
@@ -128,6 +128,12 @@ func extract(absolute string, relativePath string) *extraction {
 		result.headings = strings.Join(extracted.Headings, "\n")
 		result.body = extracted.Body
 		result.links, result.tags, result.indexed = extracted.Links, extracted.Tags, true
+		// "@atlas" in the frontmatter links the note like one in its text.
+		for _, tag := range extracted.Tags {
+			if strings.HasPrefix(tag, "@") {
+				result.body += "\n" + tag
+			}
+		}
 	case filetypes.PreviewText, filetypes.PreviewTable:
 		content, ok := readText(absolute, maximumPreviewBytes)
 		if !ok {
@@ -244,6 +250,12 @@ func applyBatchRows(run *scanRun, batch []observation) (batchCounts, error) {
 			unchanged++
 		}
 	}
+	// Unchanged files the content index lacks are read again.
+	for _, observed := range batch {
+		if observed.known != nil && !observed.changed && observed.extracted != nil {
+			texts = append(texts, derived{observed.known.identifier, observed})
+		}
+	}
 	for _, text := range texts {
 		if err := writeTags(transaction, text.identifier, text.observed.extracted); err != nil {
 			return counts, err
@@ -270,12 +282,18 @@ func applyBatchRows(run *scanRun, batch []observation) (batchCounts, error) {
 // writeDocument replaces the derived text of a file. The digest is stored
 // with it, so search shows a snippet only for the bytes it was read from.
 func writeDocument(current *session.Session, identifier int64, observed observation) {
-	_, _ = current.Local.Exec(`DELETE FROM search_documents WHERE rowid = ?`, identifier)
+	_ = database.RemoveDocument(current.Index, identifier)
 	extracted := observed.extracted
-	if extracted == nil || !extracted.indexed {
+	if extracted == nil {
 		return
 	}
-	_, _ = current.Local.Exec(`INSERT INTO search_documents (rowid, title, headings, body, source_md5, parser_version)
+	// A file with nothing to search is recorded too, so it is not read again.
+	_, _ = current.Index.Exec(`INSERT INTO documents (file_id, path, source_md5, parser_version) VALUES (?, ?, ?, ?)`,
+		identifier, observed.path, observed.md5, markdown.ParserVersion)
+	if !extracted.indexed {
+		return
+	}
+	_, _ = current.Index.Exec(`INSERT INTO search_documents (rowid, title, headings, body, source_md5, parser_version)
 		VALUES (?, ?, ?, ?, ?, ?)`, identifier, extracted.title, extracted.headings, extracted.body, observed.md5, markdown.ParserVersion)
 }
 

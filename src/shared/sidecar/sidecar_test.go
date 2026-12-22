@@ -119,7 +119,7 @@ status: active
 
 	// The key order of a new sidecar is the order of the contract.
 	full := exampleProperties()
-	full.Icon = "asset-7f3a"
+	full.Icon, full.Confluence = "asset-7f3a", "ENG"
 	_, document, err := Parse([]byte(mustRender(t, full)))
 	if err != nil {
 		t.Fatal(err)

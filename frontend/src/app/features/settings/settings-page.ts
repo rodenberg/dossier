@@ -1,3 +1,6 @@
+import { LogsSettings } from './logs-settings';
+import { AgentsSettings } from './agents-settings';
+import { ModelsSettings } from './models-settings';
 import { Component, inject } from '@angular/core';
 import { Service as Settings } from '@backend/features/settings';
 import { UiStore, type SettingsSection } from '@core/ui-store';
@@ -36,7 +39,7 @@ const SECTIONS: SectionEntry[] = [
     label: 'Entities',
     icon: 'buildings',
     title: 'Entities',
-    description: 'Keep the flat list of entities that projects belong to.',
+    description: 'Entities that projects belong to. One can sit inside another.',
   },
   {
     key: 'tags',
@@ -44,6 +47,27 @@ const SECTIONS: SectionEntry[] = [
     icon: 'tag',
     title: 'Tags',
     description: 'Keep the shared tags that projects carry into their folders.',
+  },
+  {
+    key: 'models',
+    label: 'Models',
+    icon: 'command',
+    title: 'Models',
+    description: 'Choose the models that answer questions and process rules.',
+  },
+  {
+    key: 'agents',
+    label: 'agents.md',
+    icon: 'edit',
+    title: 'agents.md',
+    description: 'Instructions for agents, kept at the root of the dossier folder.',
+  },
+  {
+    key: 'logs',
+    label: 'Logs',
+    icon: 'clock',
+    title: 'Logs',
+    description: 'What was indexed, filed, moved and removed in the last 90 days.',
   },
   {
     key: 'appearance',
@@ -68,6 +92,9 @@ const SECTIONS: SectionEntry[] = [
     FilesSettings,
     EntitiesSettings,
     TagsSettings,
+    ModelsSettings,
+    AgentsSettings,
+    LogsSettings,
     AppearanceSettings,
   ],
   host: { '(document:keydown.escape)': 'onEscape($event)' },
@@ -103,7 +130,7 @@ const SECTIONS: SectionEntry[] = [
       aria-modal="true"
       [attr.aria-label]="current().title + ' settings'"
     >
-      <div class="column">
+      <div class="column" [class.wide]="ui.settingsSection() === 'agents'">
         <header>
           <div>
             <h2>{{ current().title }}</h2>
@@ -125,6 +152,15 @@ const SECTIONS: SectionEntry[] = [
           }
           @case ('tags') {
             <app-tags-settings />
+          }
+          @case ('models') {
+            <app-models-settings />
+          }
+          @case ('agents') {
+            <app-agents-settings />
+          }
+          @case ('logs') {
+            <app-logs-settings />
           }
           @case ('appearance') {
             <app-appearance-settings />
@@ -211,6 +247,9 @@ const SECTIONS: SectionEntry[] = [
       max-width: 576px;
       margin: 0 auto;
       padding: 22px 26px 52px;
+    }
+    .column.wide {
+      max-width: 960px;
     }
     header {
       display: flex;

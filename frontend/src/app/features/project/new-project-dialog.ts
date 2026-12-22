@@ -4,6 +4,7 @@ import type { NameCheck } from '@backend/features/catalog';
 import { ConfirmationStore } from '@core/confirmation-store';
 import { displayPath } from '@core/paths';
 import { readFailure } from '@core/runtime/failure';
+import { TicketSync } from '@core/ticket-sync';
 import { ToastStore } from '@core/toast-store';
 import { TreeStore } from '@core/tree-store';
 import { UiStore } from '@core/ui-store';
@@ -88,6 +89,7 @@ export class NewProjectDialog {
   private readonly view = inject(ViewStore);
   private readonly tree = inject(TreeStore);
   private readonly toasts = inject(ToastStore);
+  private readonly tickets = inject(TicketSync);
   private readonly confirmations = inject(ConfirmationStore);
   private readonly form = viewChild.required<ProjectForm>('form');
 
@@ -151,7 +153,11 @@ export class NewProjectDialog {
     this.busy.set(true);
     this.failure.set('');
     try {
-      const created = await Catalog.CreateProject(this.workspace.mutation(), this.form().value());
+      const input = this.form().value();
+      const created = await Catalog.CreateProject(this.workspace.mutation(), input);
+      if (input.ticket) {
+        await this.tickets.sync(created.project.id);
+      }
       this.ui.newProjectOpen.set(false);
       await this.tree.refresh([this.workspace.state().paths.projects]);
       // The new project is expanded, selected and its page shown.

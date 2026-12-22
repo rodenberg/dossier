@@ -39,6 +39,11 @@ export interface Entity {
      * UsageCount is the number of projects of the entity.
      */
     "usageCount": number;
+
+    /**
+     * ParentID is the entity this one belongs to, empty at the top.
+     */
+    "parentId": string;
 }
 
 /**
@@ -164,6 +169,7 @@ export interface Project {
     "initial": string;
     "ticket": string;
     "repo": string;
+    "confluence": string;
     "tags": Tag[] | null;
     "aliases": string[] | null;
     "custom": { [_ in string]?: any } | null;
@@ -248,6 +254,38 @@ export interface Tag {
      * UsageCount is the number of projects that carry the tag.
      */
     "usageCount": number;
+}
+
+/**
+ * Todo is an action item of a meeting.
+ */
+export interface Todo {
+    "id": string;
+    "title": string;
+    "owner": string;
+    "status": string;
+
+    /**
+     * New tells the list was not shown since the todo was added.
+     */
+    "new": boolean;
+    "createdAt": string;
+    "closedAt": string;
+
+    /**
+     * MeetingID is empty when the meeting is no longer recorded.
+     */
+    "meetingId": string;
+    "meetingName": string;
+    "meetingStarted": string;
+}
+
+/**
+ * TodosChangedEvent tells the todo list changed; New counts the items not
+ * shown yet.
+ */
+export interface TodosChangedEvent {
+    "new": number;
 }
 
 /**

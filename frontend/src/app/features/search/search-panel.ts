@@ -66,8 +66,8 @@ type FilterGroup = 'projects' | 'entities' | 'tags' | 'types';
         <div class="filters">
           @for (group of groups; track group.key) {
             @if (available[group.key]?.length) {
-              <fieldset>
-                <legend>{{ group.label }}</legend>
+              <div class="group" role="group">
+                <span class="legend">{{ group.label }}</span>
                 <div class="options">
                   @for (option of available[group.key]; track option.id) {
                     <button
@@ -83,11 +83,11 @@ type FilterGroup = 'projects' | 'entities' | 'tags' | 'types';
                     </button>
                   }
                 </div>
-              </fieldset>
+              </div>
             }
           }
-          <fieldset>
-            <legend>Personal</legend>
+          <div class="group" role="group">
+            <span class="legend">Personal</span>
             <div class="options">
               <button
                 type="button"
@@ -106,9 +106,9 @@ type FilterGroup = 'projects' | 'entities' | 'tags' | 'types';
                 No
               </button>
             </div>
-          </fieldset>
-          <fieldset>
-            <legend>Folder</legend>
+          </div>
+          <div class="group" role="group">
+            <span class="legend">Folder</span>
             <div class="options">
               <button
                 type="button"
@@ -124,7 +124,7 @@ type FilterGroup = 'projects' | 'entities' | 'tags' | 'types';
                 }}
               </button>
             </div>
-          </fieldset>
+          </div>
           @if (activeFilters()) {
             <button type="button" class="button small" (click)="clearFilters()">
               Clear filters
@@ -243,22 +243,20 @@ type FilterGroup = 'projects' | 'entities' | 'tags' | 'types';
       flex: none;
       flex-direction: column;
       gap: 8px;
-      max-height: 34vh;
+      max-height: 40vh;
       padding: 10px 12px;
       overflow: auto;
       border-bottom: 1px solid var(--color-border);
     }
-    fieldset {
+    .group {
       display: grid;
-      grid-template-columns: 76px 1fr;
+      flex: none;
+      grid-template-columns: 76px minmax(0, 1fr);
+      align-items: start;
       gap: 6px;
-      margin: 0;
-      padding: 0;
-      border: none;
     }
-    legend {
-      float: left;
-      padding: 4px 0 0;
+    .legend {
+      padding-top: 4px;
       color: var(--color-secondary);
       font-size: var(--text-sm);
     }
@@ -271,8 +269,13 @@ type FilterGroup = 'projects' | 'entities' | 'tags' | 'types';
       display: inline-flex;
       align-items: center;
       gap: 5px;
+      flex: none;
+      max-width: 100%;
       height: 22px;
       padding: 0 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       border: 1px solid var(--color-border);
       border-radius: 999px;
       background: transparent;

@@ -44,7 +44,8 @@ var fieldLabels = map[string]string{
 	sidecar.FieldProject: "Name", sidecar.FieldOrg: "Entity", sidecar.FieldPersonal: "Personal",
 	sidecar.FieldStatus: "Status", sidecar.FieldPriority: "Priority", sidecar.FieldTags: "Tags",
 	sidecar.FieldColor: "Color", sidecar.FieldIcon: "Icon", sidecar.FieldAliases: "Aliases",
-	sidecar.FieldTicket: "Ticket", sidecar.FieldRepo: "Repository", sidecar.FieldCustom: "Custom properties",
+	sidecar.FieldTicket: "Ticket", sidecar.FieldRepo: "Code folder",
+	sidecar.FieldConfluence: "Confluence space", sidecar.FieldCustom: "Custom properties",
 }
 
 func describeField(properties sidecar.Properties, field string) string {
@@ -83,6 +84,8 @@ func describeField(properties sidecar.Properties, field string) string {
 		return properties.Ticket
 	case sidecar.FieldRepo:
 		return properties.Repo
+	case sidecar.FieldConfluence:
+		return properties.Confluence
 	case sidecar.FieldCustom:
 		encoded, _ := json.Marshal(properties.Custom)
 		return string(encoded)
@@ -156,7 +159,7 @@ func draftsOf(input ProjectInput) *draftNames {
 	}
 	for _, label := range input.Tags {
 		if key := sidecar.TagKey(label); key != "" && drafts.tags[key] == "" {
-			drafts.tags[key] = strings.TrimLeft(strings.TrimSpace(label), "#")
+			drafts.tags[key] = strings.TrimLeft(strings.TrimSpace(label), "#@")
 		}
 	}
 	return drafts
@@ -222,6 +225,7 @@ func (service *Service) SaveProperties(mutation domain.Mutation, projectID strin
 		return PropagationSummary{}, err
 	}
 	return session.Once(current, mutation.IdempotencyKey, func() (PropagationSummary, error) {
+		defer relink(current)
 		project, err := loadProject(current.Catalog, projectID)
 		if err != nil {
 			return PropagationSummary{}, err
@@ -299,10 +303,10 @@ func (service *Service) commitProperties(current *session.Session, project domai
 		return err
 	}
 	if _, err := transaction.Exec(`UPDATE projects SET display_name = ?, entity_id = ?, personal = ?, status = ?, priority = ?,
-		color = ?, icon_id = ?, ticket = ?, repo = ?, custom_json = ?, revision = revision + 1 WHERE id = ?`,
+		color = ?, icon_id = ?, ticket = ?, repo = ?, confluence_space = ?, custom_json = ?, revision = revision + 1 WHERE id = ?`,
 		properties.Project, nullable(entityID), properties.Personal, properties.Status, nullable(properties.Priority),
 		nullable(properties.Color), nullable(existingAsset(transaction, properties.Icon)), nullable(properties.Ticket),
-		nullable(properties.Repo), string(custom), project.ID); err != nil {
+		nullable(properties.Repo), nullable(properties.Confluence), string(custom), project.ID); err != nil {
 		return err
 	}
 	if err := replaceRelations(transaction, properties); err != nil {

@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import { Service as Catalog } from '@backend/features/catalog';
 import { Service as Files } from '@backend/features/files';
 import type { Entry } from '@backend/features/navigation';
 import type { MenuItem } from './menu-store';
@@ -46,6 +47,20 @@ export class Actions {
     ];
   }
 
+  /** Edits the properties a folder has, or starts them. */
+  async openProperties(folder: string): Promise<void> {
+    try {
+      const found = await Catalog.PropertiesOfFolder(folder);
+      if (found.projectId) {
+        this.ui.propertiesProjectId.set(found.projectId);
+      } else {
+        this.ui.newProperties.set({ folder, folders: found.folders });
+      }
+    } catch (error) {
+      this.toasts.showFailure(error);
+    }
+  }
+
   newFolder(parent: string): void {
     void this.tree
       .reveal(parent)
@@ -57,7 +72,7 @@ export class Actions {
   }
 
   /** The actions of one tree row or of the file shown. */
-  entryItems(entry: Pick<Entry, 'path' | 'name' | 'folder'>, projectId?: string): MenuItem[] {
+  entryItems(entry: Pick<Entry, 'path' | 'name' | 'folder'>): MenuItem[] {
     const writable = this.workspace.writable();
     const items: MenuItem[] = [];
     if (entry.folder) {
@@ -75,13 +90,11 @@ export class Actions {
           run: () => this.newFolder(entry.path),
         },
       );
-      if (projectId) {
-        items.push({
-          label: 'Properties',
-          icon: 'sliders',
-          run: () => this.ui.propertiesProjectId.set(projectId),
-        });
-      }
+      items.push({
+        label: 'Tags & properties',
+        icon: 'sliders',
+        run: () => void this.openProperties(entry.path),
+      });
     } else {
       items.push(
         {

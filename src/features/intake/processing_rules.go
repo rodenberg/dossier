@@ -1,7 +1,9 @@
 package intake
 
 import (
+	"dossier/src/shared/llm"
 	"regexp"
+	"slices"
 	"strings"
 
 	"dossier/src/domain"
@@ -11,10 +13,9 @@ import (
 	"dossier/src/shared/session"
 )
 
-// Kinds of processing rules.
+// Kinds of processing rules. Meetings and activity digests have no rule: the
+// capture inbox always processes them.
 const (
-	// KindMeeting reads recipients and tags of a JSON meeting document.
-	KindMeeting = "meeting"
 	// KindScript runs a program of the user.
 	KindScript = "script"
 	// KindInstructions asks an agent to follow written instructions.
@@ -37,6 +38,8 @@ type Rule struct {
 	// Destination is the folder files go to; empty follows the project.
 	Destination string `json:"destination"`
 	Enabled     bool   `json:"enabled"`
+	// choice is the model instructions rules ask.
+	choice llm.Choice
 }
 
 // SetDevice wires the preferences of this device, where the rules live.
@@ -60,7 +63,9 @@ func (service *Service) rulesOf(current *session.Session) []Rule {
 	if service.device != nil {
 		preferences.JSON(service.device.For(current.WorkspaceID), rulesKey, &rules)
 	}
-	return rules
+	// A meeting rule saved by an earlier version is superseded by the capture
+	// inbox.
+	return slices.DeleteFunc(rules, func(rule Rule) bool { return rule.Kind == "meeting" })
 }
 
 // SaveRules replaces the processing rules. The first enabled rule that
@@ -101,14 +106,14 @@ func ruleProblem(current *session.Session, rule Rule) string {
 		return "Every rule needs a name."
 	case rule.Pattern == "":
 		return label + "give a file pattern, such as inbox/meetings/*.json."
-	case rule.Kind != KindMeeting && rule.Kind != KindScript && rule.Kind != KindInstructions:
+	case rule.Kind != KindScript && rule.Kind != KindInstructions:
 		return label + "choose how to process the file."
 	case rule.Kind == KindScript && rule.Command == "":
 		return label + "give the path of the script."
 	case rule.Kind == KindInstructions && rule.Instructions == "":
 		return label + "write the instructions."
 	}
-	if rule.Kind != KindMeeting && rule.Command != "" {
+	if rule.Command != "" {
 		if _, err := checkCommand(current.Root, rule.Command); err != nil {
 			return label + err.Error() + "."
 		}

@@ -7,7 +7,9 @@ import (
 	"dossier/src/domain"
 	"dossier/src/shared/atomicfile"
 	"dossier/src/shared/journal"
+	"dossier/src/shared/llm"
 	"dossier/src/shared/pathkeys"
+	"dossier/src/shared/preferences"
 	"dossier/src/shared/session"
 )
 
@@ -61,6 +63,11 @@ func (service *Service) applyRule(current *session.Session, found arrival, diges
 	service.setProcessing(found.path, true)
 	defer service.setProcessing(found.path, false)
 	ctx := service.operationContext()
+	store := service.device.For(current.WorkspaceID)
+	rule.choice = llm.Load(store, llm.RoleRules)
+	if rule.choice.Provider == "" && rule.choice.Model == "" {
+		rule.choice.Model = preferences.String(store, "intake.model", "")
+	}
 	result, err := runProcessor(ctx, rule, current.Root, found.absolute)
 	if ctx.Err() != nil {
 		// The dossier is closing: the file stays for the next start.

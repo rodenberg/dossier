@@ -21,19 +21,12 @@ export class IndexStore {
     if (!status) {
       return '';
     }
-    // The dossier database waiting to be published also needs attention.
-    if (this.workspace.state().publication.state === 'paused' && status.state !== 'scanning') {
-      return LABELS['attention'];
-    }
     return LABELS[status.state] ?? status.state;
   });
   readonly tone = computed(() => {
     const status = this.status();
     if (!status) {
       return 'idle';
-    }
-    if (this.workspace.state().publication.state === 'paused') {
-      return 'attention';
     }
     return status.state;
   });

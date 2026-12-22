@@ -1,6 +1,7 @@
 // Package database opens the SQLite databases of Dossier and applies their
-// embedded schema migrations in order. There are three: the portable catalog
-// of a dossier, its device-local companion and the device preferences.
+// embedded schema migrations in order. There are four: the catalog of a
+// dossier, its device-local companion, the device preferences and the content
+// index kept in the dossier folder.
 package database
 
 import (
@@ -30,6 +31,7 @@ const (
 	SchemaCatalog Schema = "catalog"
 	SchemaLocal   Schema = "local"
 	SchemaDevice  Schema = "device"
+	SchemaIndex   Schema = "index"
 )
 
 // ApplicationID marks a database file as a Dossier catalog ("NBK1"). It is
@@ -37,6 +39,10 @@ const (
 const ApplicationID = 0x4E424B31
 
 const connectionOptions = "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+
+// folderOptions keep a rollback journal, so between writes the index in the
+// dossier folder is one self-contained file.
+const folderOptions = "?_pragma=foreign_keys(1)&_pragma=journal_mode(DELETE)&_pragma=busy_timeout(5000)"
 
 // ErrNewerSchema tells that the database was written by a newer version of
 // the application: it opens read-only at most, never downgraded in place.
@@ -49,7 +55,11 @@ var ErrChangedMigration = errors.New("an applied schema migration does not match
 // Open opens the database file, creating it when missing, and migrates it to
 // the latest version of its schema.
 func Open(path string, schema Schema) (*sql.DB, error) {
-	connection, err := sql.Open("sqlite", path+connectionOptions)
+	return open(path, schema, connectionOptions)
+}
+
+func open(path string, schema Schema, options string) (*sql.DB, error) {
+	connection, err := sql.Open("sqlite", path+options)
 	if err != nil {
 		return nil, fmt.Errorf("opening database %s: %w", path, err)
 	}
@@ -60,10 +70,10 @@ func Open(path string, schema Schema) (*sql.DB, error) {
 		connection.Close()
 		return nil, err
 	}
-	if schema == SchemaCatalog {
-		if _, err := connection.Exec(fmt.Sprintf(`PRAGMA application_id = %d`, ApplicationID)); err != nil {
+	if identifier, marked := map[Schema]int{SchemaCatalog: ApplicationID, SchemaIndex: IndexApplicationID}[schema]; marked {
+		if err := setPragma(connection, "application_id", identifier); err != nil {
 			connection.Close()
-			return nil, fmt.Errorf("marking the catalog: %w", err)
+			return nil, fmt.Errorf("marking the database: %w", err)
 		}
 	}
 	return connection, nil
@@ -107,10 +117,24 @@ func migrate(connection *sql.DB, schema Schema) error {
 			return err
 		}
 	}
-	if _, err := connection.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, len(names))); err != nil {
+	if err := setPragma(connection, "user_version", len(names)); err != nil {
 		return fmt.Errorf("recording the schema version: %w", err)
 	}
 	return nil
+}
+
+// setPragma writes a header field only when it differs, so opening a current
+// database leaves the file in the dossier folder untouched.
+func setPragma(connection *sql.DB, name string, value int) error {
+	var current int
+	if err := connection.QueryRow(`PRAGMA ` + name).Scan(&current); err != nil {
+		return err
+	}
+	if current == value {
+		return nil
+	}
+	_, err := connection.Exec(fmt.Sprintf(`PRAGMA %s = %d`, name, value))
+	return err
 }
 
 // checkApplied refuses a database with migrations this build does not know,

@@ -98,6 +98,7 @@ func Legacy(homepage []byte) (Properties, []Conversion, error) {
 	properties.Aliases = append(list(document, FieldAliases), list(document, "alias")...)
 	properties.Ticket = text(document, FieldTicket)
 	properties.Repo = text(document, FieldRepo)
+	properties.Confluence = text(document, FieldConfluence)
 	if color := text(document, FieldColor); ValidColor(color) {
 		properties.Color = color
 	}

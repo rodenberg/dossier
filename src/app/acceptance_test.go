@@ -518,7 +518,7 @@ func TestSetupCreateProjectAndSearchEndToEnd(t *testing.T) {
 		if website := table.project("Website"); website.Entity == nil || website.Entity.OrgKey != "cx" {
 			t.Fatalf("unexpected project %+v", website)
 		}
-		if roots := entryNames(table.listing("")); !equalLists(roots, []string{"1 - Projects", "2 - Areas"}) {
+		if roots := entryNames(table.listing("")); !equalLists(roots, []string{"1 - Projects", "2 - Areas", "sandbox"}) {
 			t.Fatalf("the root lists %v", roots)
 		}
 	})
@@ -846,18 +846,18 @@ func TestA20ServicesStartWithoutDossier(t *testing.T) {
 			_, err := started.Workspace.UpdatePaths(mutation, session.Paths{Projects: "projects"})
 			return err
 		},
-		"Workspace.ResolvePublication": func() error { _, err := started.Workspace.ResolvePublication(mutation, "keepLocal"); return err },
-		"Workspace.RestoreBackup":      func() error { _, err := started.Workspace.RestoreBackup(mutation, "backup"); return err },
-		"Navigation.ListChildren":      func() error { _, err := started.Navigation.ListChildren("", 0, 0); return err },
-		"Navigation.ResolveLanding":    func() error { _, err := started.Navigation.ResolveLanding(""); return err },
-		"Navigation.ReadPreview":       func() error { _, err := started.Navigation.ReadPreview("note.md"); return err },
-		"Navigation.Recents":           func() error { _, err := started.Navigation.Recents(); return err },
-		"Navigation.Destinations":      func() error { _, err := started.Navigation.Destinations(""); return err },
-		"Search.Search":                func() error { _, err := started.Search.Search(search.Request{Query: "anything"}); return err },
-		"Search.Facets":                func() error { _, err := started.Search.Facets(); return err },
-		"Indexing.StartScan":           func() error { _, err := started.Indexing.StartScan(); return err },
-		"Indexing.Activity":            func() error { _, err := started.Indexing.Activity(); return err },
-		"Catalog.ListEntities":         func() error { _, err := started.Catalog.ListEntities(); return err },
+		"Workspace.RestoreBackup":   func() error { _, err := started.Workspace.RestoreBackup(mutation, "backup"); return err },
+		"Navigation.ListChildren":   func() error { _, err := started.Navigation.ListChildren("", 0, 0); return err },
+		"Navigation.ResolveLanding": func() error { _, err := started.Navigation.ResolveLanding(""); return err },
+		"Navigation.ReadPreview":    func() error { _, err := started.Navigation.ReadPreview("note.md"); return err },
+		"Navigation.Recents":        func() error { _, err := started.Navigation.Recents(); return err },
+		"Navigation.Destinations":   func() error { _, err := started.Navigation.Destinations(""); return err },
+		"Search.Search":             func() error { _, err := started.Search.Search(search.Request{Query: "anything"}); return err },
+		"Search.Facets":             func() error { _, err := started.Search.Facets(); return err },
+		"Indexing.StartScan":        func() error { _, err := started.Indexing.StartScan(); return err },
+		"Indexing.Regenerate":       func() error { _, err := started.Indexing.Regenerate(); return err },
+		"Indexing.Activity":         func() error { _, err := started.Indexing.Activity(); return err },
+		"Catalog.ListEntities":      func() error { _, err := started.Catalog.ListEntities(); return err },
 		"Catalog.SaveEntity": func() error {
 			_, err := started.Catalog.SaveEntity(mutation, catalog.EntityInput{Name: "PPFA"})
 			return err
@@ -1141,7 +1141,7 @@ func TestA01EmptyRootOpensTwice(t *testing.T) {
 	}
 
 	table.setUp(root)
-	expected := []string{"inbox", "index.db", "projects"}
+	expected := []string{"inbox", "index.db", "projects", "sandbox", "∞"}
 	if names := rootEntries(t, root); !equalLists(names, expected) {
 		t.Fatalf("setup created %v, expected %v", names, expected)
 	}
@@ -1237,7 +1237,7 @@ func TestA02ForeignDatabasesAreNeverRepurposed(t *testing.T) {
 		if err != nil {
 			t.Fatalf("inspecting: %v", err)
 		}
-		if preview.Database.Name != "dossier.db" || preview.Database.Owned || preview.Database.NeedsAlternate ||
+		if preview.Database.Name != "dossier-index.db" || preview.Database.Owned || preview.Database.NeedsAlternate ||
 			len(preview.Database.Occupied) != 1 || preview.Database.Occupied[0].Name != "index.db" || preview.Database.Occupied[0].Reason == "" {
 			t.Fatalf("unexpected proposal %+v", preview.Database)
 		}
@@ -1251,7 +1251,7 @@ func TestA02ForeignDatabasesAreNeverRepurposed(t *testing.T) {
 		expectUntouched("after refused setups")
 
 		table.setUp(root)
-		if table.state.DatabaseName != "dossier.db" || !table.exists("dossier.db") {
+		if table.state.DatabaseName != "dossier-index.db" || !table.exists("dossier-index.db") {
 			t.Fatalf("unexpected state %+v", table.state)
 		}
 		table.reindex()
@@ -1268,7 +1268,7 @@ func TestA02ForeignDatabasesAreNeverRepurposed(t *testing.T) {
 			}
 		}
 		// A note that names a database is still found; the database is not.
-		for _, query := range []string{"omnitool", "index.db", "content.db", "dossier.db"} {
+		for _, query := range []string{"omnitool", "index.db", "content.db", "dossier-index.db"} {
 			for _, path := range table.searchPaths(search.Request{Query: query}) {
 				if strings.HasSuffix(path, ".db") || query == "omnitool" {
 					t.Errorf("searching %q shows %s", query, path)
@@ -1278,7 +1278,7 @@ func TestA02ForeignDatabasesAreNeverRepurposed(t *testing.T) {
 
 		workspaceID := table.state.WorkspaceID
 		table.relaunch()
-		if table.state.WorkspaceID != workspaceID || table.state.DatabaseName != "dossier.db" || table.state.Mode != string(session.ModeReadWrite) {
+		if table.state.WorkspaceID != workspaceID || table.state.DatabaseName != "dossier-index.db" || table.state.Mode != string(session.ModeReadWrite) {
 			t.Fatalf("the second launch opened %+v", table.state)
 		}
 		table.reindex()
@@ -1292,14 +1292,14 @@ func TestA02ForeignDatabasesAreNeverRepurposed(t *testing.T) {
 		table := newDesk(t)
 		root := newRoot(t, "Crowded")
 		foreignSQLite(t, filepath.Join(root, "index.db"))
-		writeFile(t, filepath.Join(root, "dossier.db"), "an unknown file with the other name")
+		writeFile(t, filepath.Join(root, "dossier-index.db"), "an unknown file with the other name")
 		writeFile(t, filepath.Join(root, "notes.md"), "# Notes\n")
 		before := snapshot(t, root)
 		preview, err := table.services.Workspace.Inspect(root)
 		if err != nil || !preview.Database.NeedsAlternate || preview.Database.Name != "" || len(preview.Database.Occupied) != 2 {
 			t.Fatalf("unexpected proposal %+v %v", preview.Database, err)
 		}
-		for _, name := range []string{"", "index.db", "dossier.db", "catalog", "../catalog.db"} {
+		for _, name := range []string{"", "index.db", "dossier-index.db", "catalog", "../catalog.db"} {
 			request := workspace.SetupRequest{Path: root, ProjectsPath: "projects", InboxPath: "inbox", DatabaseName: name}
 			if _, err := table.services.Workspace.Initialize(request); err == nil {
 				t.Fatalf("setup accepted the database name %q", name)
@@ -1320,12 +1320,12 @@ func TestA02ForeignDatabasesAreNeverRepurposed(t *testing.T) {
 		}
 		table.root, table.state = root, state
 		table.idle()
-		for _, name := range []string{"index.db", "dossier.db"} {
+		for _, name := range []string{"index.db", "dossier-index.db"} {
 			if snapshot(t, root)[name] != before[name] {
 				t.Fatalf("%s changed", name)
 			}
 		}
-		if names := entryNames(table.listing("")); !equalLists(names, []string{"projects", "notes.md"}) {
+		if names := entryNames(table.listing("")); !equalLists(names, []string{"projects", "notes.md", "sandbox"}) {
 			t.Fatalf("the root lists %v", names)
 		}
 		table.services.Workspace.Close()

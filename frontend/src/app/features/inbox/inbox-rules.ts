@@ -5,8 +5,21 @@ import { ToastStore } from '@core/toast-store';
 import { WorkspaceStore } from '@core/workspace-store';
 import { RuleForm } from './rule-form';
 
+/** What Dossier always does; these are not rules the user can change. */
+const BUILT_IN = [
+  {
+    name: 'Meetings',
+    pattern: '∞/inbox/meetings/*.json',
+    does: 'Recorded in the database with its people, tags and projects, then moved to the journal.',
+  },
+  {
+    name: 'Activity digests',
+    pattern: '∞/inbox/activity/*.md',
+    does: 'Each time block is recorded in the database, then the file is moved to the journal.',
+  },
+];
+
 const KINDS: Record<string, string> = {
-  meeting: 'Meeting document',
   script: 'Script',
   instructions: 'Instructions',
 };
@@ -16,10 +29,24 @@ const KINDS: Record<string, string> = {
   selector: 'app-inbox-rules',
   imports: [RuleForm],
   template: `
+    <p class="hint">Meetings and activity digests are always processed the same way.</p>
+    <ul class="list" aria-label="Built-in rules">
+      @for (rule of builtIn; track rule.name) {
+        <li class="line">
+          <div class="text">
+            <span class="name">{{ rule.name }}</span>
+            <span class="hint">{{ rule.pattern }}</span>
+            <span class="hint">{{ rule.does }}</span>
+          </div>
+          <span class="state">Built in</span>
+        </li>
+      }
+    </ul>
     <p class="hint">
-      The first enabled rule that matches a file processes it. Rules are stored on this Mac only.
+      For other files in the inbox, the first enabled rule that matches processes the file. These
+      rules are stored on this Mac only.
     </p>
-    <ul class="list">
+    <ul class="list" aria-label="Your rules">
       @for (rule of inbox.rules(); track rule.id) {
         <li class="line">
           <div class="text">
@@ -37,7 +64,9 @@ const KINDS: Record<string, string> = {
           </button>
         </li>
       } @empty {
-        <li class="empty">No rules yet. Files are filed by an exact project match only.</li>
+        <li class="empty">
+          No rules of your own. Other files are filed by an exact project match only.
+        </li>
       }
     </ul>
     @if (draft(); as current) {
@@ -66,15 +95,16 @@ export class InboxRules {
   protected readonly inbox = inject(InboxStore);
   protected readonly workspace = inject(WorkspaceStore);
   private readonly toasts = inject(ToastStore);
+  protected readonly builtIn = BUILT_IN;
   protected readonly kinds = KINDS;
   protected readonly draft = signal<Rule | undefined>(undefined);
 
   protected add(): void {
     this.draft.set({
       id: '',
-      name: 'Meetings',
-      pattern: 'inbox/meetings/*.json',
-      kind: 'meeting',
+      name: '',
+      pattern: '',
+      kind: 'script',
       command: '',
       instructions: '',
       destination: '',

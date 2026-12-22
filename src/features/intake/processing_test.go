@@ -11,9 +11,6 @@ import (
 	"dossier/src/shared/sessiontest"
 )
 
-const meetingDocument = `{"title":"Kickoff","recipients":["Ada Lovelace <ada@example.com>",
-	{"name":"Grace Hopper","email":"grace@example.com"},"alan.turing@example.com"],"tags":["Atlas","weekly"]}`
-
 func newRuled(t *testing.T, rules ...Rule) *inbox {
 	t.Helper()
 	fixture := newInbox(t)
@@ -48,30 +45,14 @@ func (fixture *inbox) latest() ProcessedItem {
 	return history[0]
 }
 
-func meetingRule() Rule {
-	return Rule{Name: "Meetings", Pattern: "inbox/meetings/*.json", Kind: KindMeeting, Enabled: true}
-}
-
-func TestMeetingRuleTiesPeopleAndProject(t *testing.T) {
-	fixture := newRuled(t, meetingRule())
-	fixture.dossier.Write("inbox/meetings/kickoff.json", meetingDocument)
-	fixture.twoPasses()
-	if !fixture.dossier.Exists("projects/Atlas/kickoff.json") {
-		t.Fatalf("not filed: %+v", fixture.latest())
+// echoRule runs a script that answers with the given JSON.
+func echoRule(t *testing.T, answer string) Rule {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "echo.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho '"+answer+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for query, wanted := range map[string]int{
-		`SELECT COUNT(*) FROM people`:        3,
-		`SELECT COUNT(*) FROM file_people`:   3,
-		`SELECT COUNT(*) FROM file_projects`: 1,
-		`SELECT COUNT(*) FROM people WHERE first_name = 'Alan' AND last_name = 'Turing'`: 1,
-	} {
-		if count := fixture.dossier.Count(query); count != wanted {
-			t.Errorf("%s = %d, want %d", query, count, wanted)
-		}
-	}
-	if latest := fixture.latest(); latest.Status != runProcessed || len(latest.People) != 3 || len(latest.Projects) != 1 {
-		t.Errorf("history is %+v", latest)
-	}
+	return Rule{Name: "Echo", Pattern: "inbox/meetings/*.json", Kind: KindScript, Command: script, Enabled: true}
 }
 
 func TestPersonHoldsFiveAddresses(t *testing.T) {
@@ -89,7 +70,7 @@ func TestPersonHoldsFiveAddresses(t *testing.T) {
 }
 
 func TestFileWithoutDestinationKeepsItsPeopleUntilFiled(t *testing.T) {
-	fixture := newRuled(t, meetingRule())
+	fixture := newRuled(t, echoRule(t, `{"people":["Ada Lovelace"]}`))
 	fixture.dossier.Mkdir("reference")
 	fixture.dossier.Write("inbox/meetings/other.json", `{"attendees":["Ada Lovelace"],"tags":["weekly"]}`)
 	fixture.twoPasses()
@@ -172,13 +153,13 @@ func TestRuleCommandInsideTheDossierIsRefused(t *testing.T) {
 }
 
 func TestInboxIsCheckedInTheBackground(t *testing.T) {
-	fixture := newRuled(t, meetingRule())
+	fixture := newRuled(t, echoRule(t, `{"projects":["Atlas"]}`))
 	fixture.service.poll = 10 * time.Millisecond
 	fixture.service.Start(fixture.dossier.Session)
 	defer fixture.service.Stop(fixture.dossier.Session)
 	// Let the pass of Start finish: nothing announces the file written next.
 	time.Sleep(50 * time.Millisecond)
-	fixture.dossier.Write("inbox/meetings/late.json", meetingDocument)
+	fixture.dossier.Write("inbox/meetings/late.json", "{}")
 	deadline := time.Now().Add(5 * time.Second)
 	for !fixture.dossier.Exists("projects/Atlas/late.json") {
 		if time.Now().After(deadline) {

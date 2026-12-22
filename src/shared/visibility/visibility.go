@@ -38,9 +38,37 @@ const TransactionPrefix = ".dossier-"
 
 // reservedDatabases are always treated as databases, whatever name the
 // dossier chose for its own.
-var reservedDatabases = []string{"index.db", "content.db", "dossier.db"}
+var reservedDatabases = []string{"index.db", "content.db", "dossier.db", "dossier-index.db", "index-previous.db"}
 
 var databaseCompanionSuffixes = []string{"-journal", "-wal", "-shm"}
+
+// CaptureFolder holds the capture inbox and the journal. It is never shown
+// or indexed.
+const CaptureFolder = "∞"
+
+// SandboxFolder holds the files made while working on requests. It is shown,
+// and never indexed or searched.
+const SandboxFolder = "sandbox"
+
+// InSandbox reports whether a path is the sandbox folder or sits inside it.
+func (rules *Rules) InSandbox(relativePath string) bool {
+	first, _, _ := strings.Cut(pathkeys.Normalize(relativePath), "/")
+	return strings.EqualFold(first, SandboxFolder)
+}
+
+// InstructionsFile is the file of instructions for agents at the root. It is
+// edited in Settings and appears nowhere else.
+const InstructionsFile = "agents.md"
+
+// Instructions reports whether a path is that file.
+func (rules *Rules) Instructions(relativePath string) bool {
+	return strings.EqualFold(pathkeys.Normalize(relativePath), InstructionsFile)
+}
+
+// Indexed reports whether a path belongs in the index, search and recents.
+func (rules *Rules) Indexed(relativePath string, isDirectory bool) bool {
+	return rules.Eligible(relativePath, isDirectory) && !rules.InSandbox(relativePath) && !rules.Instructions(relativePath)
+}
 
 const conflictedCopyMarker = "conflicted copy"
 
@@ -194,7 +222,7 @@ func (rules *Rules) InInbox(relativePath string) bool {
 // internalName reports whether a basename is app infrastructure.
 func (rules *Rules) internalName(name string) bool {
 	lowered := strings.ToLower(name)
-	if lowered == SidecarName || strings.HasPrefix(lowered, TransactionPrefix) {
+	if lowered == SidecarName || name == CaptureFolder || strings.HasPrefix(lowered, TransactionPrefix) {
 		return true
 	}
 	// A conflict copy of the sidecar: "_ (Ron's conflicted copy).md".

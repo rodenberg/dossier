@@ -104,12 +104,16 @@ func New(t testing.TB, configure ...Option) *Dossier {
 	if err != nil {
 		t.Fatalf("opening the local database: %v", err)
 	}
+	index, err := database.OpenIndex(files.ReadOnlyIndexFile())
+	if err != nil {
+		t.Fatalf("opening the content index: %v", err)
+	}
 	device, err := database.Open(paths.DeviceDatabaseFile(), database.SchemaDevice)
 	if err != nil {
 		t.Fatalf("opening the device database: %v", err)
 	}
 	current := &session.Session{
-		WorkspaceID: "test-workspace", Root: root, Mode: configured.mode, Catalog: catalog, Local: local,
+		WorkspaceID: "test-workspace", Root: root, Mode: configured.mode, Catalog: catalog, Index: index, Local: local,
 		Settings: preferences.NewCatalogStore(catalog), DatabaseName: "index.db",
 		CaseSensitive: atomicfile.CaseSensitive(root), Files: files,
 	}

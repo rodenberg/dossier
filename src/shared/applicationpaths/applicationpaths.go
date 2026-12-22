@@ -83,14 +83,23 @@ type WorkspacePaths struct {
 	Root string
 }
 
-// CatalogFile is the working copy of the dossier catalog. The dossier
-// folder only ever receives closed snapshots of it.
+// CatalogFile is the catalog of a dossier: what the user decided about it.
 func (workspace WorkspacePaths) CatalogFile() string {
+	return filepath.Join(workspace.Root, "dossier.db")
+}
+
+// LegacyCatalogFile is where earlier versions kept a working copy.
+func (workspace WorkspacePaths) LegacyCatalogFile() string {
 	return filepath.Join(workspace.Root, "catalog.db")
 }
 
-// LocalFile holds what is derived or belongs to this device: the search
-// text, scan staging, jobs and the operations journal.
+// ReadOnlyIndexFile is the throwaway content index of a read-only session.
+func (workspace WorkspacePaths) ReadOnlyIndexFile() string {
+	return filepath.Join(workspace.Root, "index.db")
+}
+
+// LocalFile holds what is derived or belongs to this device: scan
+// staging, jobs and the operations journal.
 func (workspace WorkspacePaths) LocalFile() string {
 	return filepath.Join(workspace.Root, "local.db")
 }

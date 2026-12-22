@@ -40,6 +40,11 @@ func (header Header) Owned() bool {
 	return header.SQLite && header.ApplicationID == ApplicationID
 }
 
+// IsIndex tells the file is a Dossier content index.
+func (header Header) IsIndex() bool {
+	return header.SQLite && header.ApplicationID == IndexApplicationID
+}
+
 // ProbeHeader reads the header of a file. A file too short to hold one is
 // reported as not SQLite.
 func ProbeHeader(path string) (Header, error) {

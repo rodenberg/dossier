@@ -42,6 +42,11 @@ export interface EntityInput {
     "color": string;
     "iconId": string;
     "isDefault": boolean;
+
+    /**
+     * ParentID is the entity it belongs to, empty at the top.
+     */
+    "parentId": string;
 }
 
 /**
@@ -75,6 +80,22 @@ export interface FolderConflict {
 }
 
 /**
+ * FolderProperties tells what editing the properties of a folder starts from.
+ */
+export interface FolderProperties {
+    /**
+     * ProjectID is the project the folder belongs to, empty when it has no
+     * properties yet.
+     */
+    "projectId": string;
+
+    /**
+     * Folders is how many folders would get a "_.md", this one included.
+     */
+    "folders": number;
+}
+
+/**
  * HomepagePreview compares saved project properties with one landing page.
  */
 export interface HomepagePreview {
@@ -82,6 +103,28 @@ export interface HomepagePreview {
     "changes": FieldChange[] | null;
     "token": string;
     "revision": number;
+}
+
+/**
+ * Linked is a record tied to a project.
+ */
+export interface Linked {
+    /**
+     * Kind is meeting, activity or note.
+     */
+    "kind": string;
+    "title": string;
+
+    /**
+     * When is a time, empty for notes.
+     */
+    "when": string;
+
+    /**
+     * Path opens a note or journal file, URL a web address.
+     */
+    "path": string;
+    "url": string;
 }
 
 /**
@@ -143,6 +186,11 @@ export interface ProjectInput {
     "priority": string;
     "ticket": string;
     "repo": string;
+
+    /**
+     * Confluence is the key of the project's Confluence space.
+     */
+    "confluence": string;
     "aliases": string[] | null;
     "custom": { [_ in string]?: any } | null;
 }

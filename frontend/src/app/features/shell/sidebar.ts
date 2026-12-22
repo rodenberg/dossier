@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { Actions } from '@core/actions';
 import { InboxStore } from '@core/inbox-store';
+import { TodoStore } from '@core/todo-store';
 import { IndexStore } from '@core/index-store';
 import { MenuStore } from '@core/menu-store';
 import { ReviewStore } from '@core/review-store';
@@ -47,6 +48,30 @@ const BADGE_CAP = 99;
         <span class="badge" [class.busy]="inbox.processing()" aria-hidden="true">
           {{ cap(inbox.pending()) }}
         </span>
+      }
+    </button>
+
+    <button
+      type="button"
+      class="review inbox"
+      [class.active]="view.target()?.kind === 'journal'"
+      (click)="view.openJournal()"
+    >
+      <app-icon name="dossier" [size]="16" />
+      <span>Journal</span>
+    </button>
+
+    <button
+      type="button"
+      class="review inbox"
+      [class.active]="view.target()?.kind === 'todo'"
+      [attr.aria-label]="todos.newCount() ? 'Todo, ' + todos.newCount() + ' new' : 'Todo'"
+      (click)="view.openTodo()"
+    >
+      <app-icon name="passed" [size]="16" />
+      <span>Todo</span>
+      @if (todos.newCount()) {
+        <span class="badge" aria-hidden="true">{{ cap(todos.newCount()) }}</span>
       }
     </button>
 
@@ -244,6 +269,7 @@ export class Sidebar {
   protected readonly view = inject(ViewStore);
   protected readonly review = inject(ReviewStore);
   protected readonly inbox = inject(InboxStore);
+  protected readonly todos = inject(TodoStore);
   protected readonly index = inject(IndexStore);
   private readonly tree = inject(TreeStore);
   private readonly menus = inject(MenuStore);

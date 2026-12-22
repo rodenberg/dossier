@@ -1,5 +1,7 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { Service as Intake } from '@backend/features/intake';
 import type { ProcessedItem } from '@backend/features/intake';
+import { ToastStore } from '@core/toast-store';
 import { ViewStore } from '@core/view-store';
 
 /** Everything known about one processed document. */
@@ -12,13 +14,17 @@ import { ViewStore } from '@core/view-store';
       <dt>Now at</dt>
       <dd>
         {{ item().currentPath }}
-        @if (item().status === 'processed') {
+        @if (captured()) {
+          <button type="button" class="button small" (click)="toggle()">
+            {{ text() ? 'Hide text' : 'Show text' }}
+          </button>
+        } @else if (item().status === 'processed') {
           <button type="button" class="button small" (click)="view.openFile(item().currentPath)">
             Open
           </button>
         }
       </dd>
-      <dt>Rule</dt>
+      <dt>{{ captured() ? 'Kind' : 'Rule' }}</dt>
       <dd>{{ item().rule || 'Exact project match' }}</dd>
       <dt>Projects</dt>
       <dd>
@@ -53,6 +59,9 @@ import { ViewStore } from '@core/view-store';
         <dd>{{ item().summary }}</dd>
       }
     </dl>
+    @if (text()) {
+      <pre>{{ text() }}</pre>
+    }
   `,
   styles: `
     dl {
@@ -62,6 +71,16 @@ import { ViewStore } from '@core/view-store';
       margin: 0;
       padding: 8px 14px 14px;
       overflow-wrap: anywhere;
+    }
+    pre {
+      max-height: 360px;
+      margin: 0 14px 14px;
+      padding: 12px;
+      overflow: auto;
+      white-space: pre-wrap;
+      font-family: inherit;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-lg);
     }
     dt {
       color: var(--color-secondary);
@@ -78,4 +97,20 @@ import { ViewStore } from '@core/view-store';
 export class InboxDetail {
   readonly item = input.required<ProcessedItem>();
   protected readonly view = inject(ViewStore);
+  private readonly toasts = inject(ToastStore);
+  protected readonly text = signal('');
+  /** Meetings and activities live in the hidden journal, so they are read here. */
+  protected readonly captured = computed(() => ['Meeting', 'Activity'].includes(this.item().rule));
+
+  protected async toggle(): Promise<void> {
+    if (this.text()) {
+      this.text.set('');
+      return;
+    }
+    try {
+      this.text.set(await Intake.Document(this.item().currentPath));
+    } catch (error) {
+      this.toasts.showFailure(error);
+    }
+  }
 }

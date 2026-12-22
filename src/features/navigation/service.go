@@ -77,6 +77,8 @@ type Entry struct {
 	Project *ProjectTile `json:"project"`
 	// Inbox tells the entry sits in the intake folder.
 	Inbox bool `json:"inbox"`
+	// Sandbox marks the sandbox folder at the root.
+	Sandbox bool `json:"sandbox"`
 	// OnlineOnly tells the file is a cloud placeholder.
 	OnlineOnly bool `json:"onlineOnly"`
 }
@@ -140,13 +142,13 @@ func (service *Service) children(current *session.Session, folder string, decora
 		}
 		childPath := pathkeys.Join(folder, directoryEntry.Name())
 		isDirectory := entryInformation.IsDir()
-		if !rules.Listed(childPath, isDirectory) {
+		if !rules.Listed(childPath, isDirectory) || rules.Instructions(childPath) {
 			continue
 		}
 		entry := Entry{
 			Path: childPath, Name: pathkeys.Base(childPath), Label: pathkeys.Base(childPath), Folder: isDirectory,
 			Type: filetypes.Detect(directoryEntry.Name(), isDirectory), Modified: entryInformation.ModTime(),
-			Inbox: rules.InInbox(childPath),
+			Inbox: rules.InInbox(childPath), Sandbox: folder == "" && isDirectory && rules.InSandbox(childPath),
 		}
 		if !isDirectory {
 			entry.Size = entryInformation.Size()
@@ -155,6 +157,9 @@ func (service *Service) children(current *session.Session, folder string, decora
 		entries = append(entries, entry)
 	}
 	sortEntries(entries)
+	if folder == "" {
+		pinRootFolders(current, entries)
+	}
 	if !decorate {
 		return entries, nil
 	}
@@ -172,6 +177,29 @@ func (service *Service) children(current *session.Session, folder string, decora
 		}
 	}
 	return entries, nil
+}
+
+// pinRootFolders puts system, projects, operations, personal, resources and
+// reference first at the root, in that order, and the sandbox last.
+func pinRootFolders(current *session.Session, entries []Entry) {
+	projects := current.Paths().Projects
+	if projects == "" {
+		projects = "projects"
+	}
+	ranks := map[string]int{}
+	for rank, name := range []string{"system", projects, "operations", "personal", "resources", "reference"} {
+		ranks[pathkeys.NameKey(name)] = rank
+	}
+	rank := func(entry Entry) int {
+		if entry.Sandbox {
+			return len(ranks) + 1
+		}
+		if found, pinned := ranks[pathkeys.NameKey(entry.Name)]; pinned && entry.Folder {
+			return found
+		}
+		return len(ranks)
+	}
+	sort.SliceStable(entries, func(first, second int) bool { return rank(entries[first]) < rank(entries[second]) })
 }
 
 // sortEntries puts folders first, then files, each in natural order.
@@ -202,7 +230,7 @@ func (service *Service) hasListedChild(current *session.Session, folder string) 
 			if infoError != nil || !visibility.AllowedEntry(directoryEntry.Name(), information.Mode()) {
 				continue
 			}
-			if rules.Listed(pathkeys.Join(folder, directoryEntry.Name()), information.IsDir()) {
+			if child := pathkeys.Join(folder, directoryEntry.Name()); rules.Listed(child, information.IsDir()) && !rules.Instructions(child) {
 				return true
 			}
 		}
@@ -305,7 +333,7 @@ func (service *Service) Opened(relativePath string) {
 		return
 	}
 	opened := pathkeys.Normalize(relativePath)
-	if !current.Rules().Eligible(opened, false) {
+	if !current.Rules().Indexed(opened, false) {
 		return
 	}
 	device := service.device.For(current.WorkspaceID)
@@ -331,7 +359,7 @@ func (service *Service) Recents() ([]Entry, error) {
 	preferences.JSON(service.device.For(current.WorkspaceID), recentsKey, &stored)
 	entries := []Entry{}
 	for _, recent := range stored {
-		if !current.Rules().Eligible(recent, false) {
+		if !current.Rules().Indexed(recent, false) {
 			continue
 		}
 		_, information, err := current.Locate(recent)

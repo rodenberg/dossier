@@ -13,6 +13,7 @@ const (
 	EventNotice             = "activity:notice"
 	EventNavigate           = "app:navigate"
 	EventInboxChanged       = "inbox:changed"
+	EventTodosChanged       = "todos:changed"
 )
 
 // WorkspaceChangedEvent tells another dossier is open, or none: every view
@@ -90,3 +91,9 @@ type NavigateEvent struct {
 
 // InboxChangedEvent tells the inbox, its history or its rules changed.
 type InboxChangedEvent struct{}
+
+// TodosChangedEvent tells the todo list changed; New counts the items not
+// shown yet.
+type TodosChangedEvent struct {
+	New int `json:"new"`
+}

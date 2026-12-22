@@ -1,6 +1,5 @@
 // Package workspace opens dossiers: it inspects a folder without writing,
-// sets it up after review, switches between dossiers and publishes closed
-// snapshots of the catalog into the dossier folder.
+// sets it up after review, switches between dossiers and backs up the catalog.
 package workspace
 
 import (
@@ -74,13 +73,15 @@ type Service struct {
 
 	publicationMutex sync.Mutex
 	publication      Publication
-	publishTimer     *time.Timer
+	// backupEvery is the least time between two rolling backups.
+	backupEvery  time.Duration
+	publishTimer *time.Timer
 }
 
 // NewService returns the workspace service.
 func NewService(paths applicationpaths.Paths, device *preferences.DeviceStore, holder *session.Holder, publisher eventbus.Publisher, home string) *Service {
 	return &Service{paths: paths, device: device, holder: holder, publisher: publisher, home: home,
-		publication: Publication{State: PublicationNone}}
+		publication: Publication{State: PublicationNone}, backupEvery: backupInterval}
 }
 
 // SetHooks wires the background work of the other features.
@@ -260,7 +261,7 @@ func (service *Service) Open(path string) (State, error) {
 	if preview.Database.NewerSchema {
 		return service.openReadOnly(root, preview, "This dossier was written by a newer version of Dossier. Update the app to change it.")
 	}
-	if preview.Database.ForeignWriter && !service.hasWorkingCopy(preview.Database.WorkspaceID) {
+	if preview.Database.ForeignWriter && !service.hasCatalog(preview.Database.WorkspaceID) {
 		return service.openReadOnly(root, preview, "Another Mac writes to this dossier, so it is open read-only here.")
 	}
 	if !preview.Writable {
@@ -356,6 +357,9 @@ func (service *Service) Initialize(request SetupRequest) (State, error) {
 	}
 	fail := func(cause error) (State, error) {
 		next.Close()
+		if !preview.Database.ExistingIndex {
+			_ = os.Remove(filepath.Join(root, request.DatabaseName))
+		}
 		_ = os.RemoveAll(files.Root)
 		return State{}, cause
 	}
@@ -388,8 +392,8 @@ func (service *Service) Initialize(request SetupRequest) (State, error) {
 		}
 	}
 	service.activate(next, &request)
-	if _, err := service.publish(next, true); err != nil {
-		slog.Warn("publishing the first snapshot", "kind", failures.KindOf(err))
+	if _, err := service.publish(next, false); err != nil {
+		slog.Warn("backing up the new catalog", "kind", failures.KindOf(err))
 	}
 	return service.State(), nil
 }
@@ -416,7 +420,7 @@ func validateRequest(root string, preview Preview, request *SetupRequest) error 
 		name = preview.Database.Name
 	}
 	if name == "" {
-		return failures.New(failures.KindForeignDatabase, "Choose a name for the dossier database: index.db and dossier.db are taken.")
+		return failures.New(failures.KindForeignDatabase, "Choose a name for the dossier database: index.db and dossier-index.db are taken.")
 	}
 	if err := pathkeys.ValidateName(name); err != nil {
 		return err
@@ -433,6 +437,9 @@ func validateRequest(root string, preview Preview, request *SetupRequest) error 
 		return failures.New(failures.KindForeignDatabase, "content.db belongs to another tool.")
 	}
 	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
+		if preview.Database.ExistingIndex && name == preview.Database.Name {
+			break
+		}
 		if _, err := os.Lstat(filepath.Join(root, name+suffix)); err == nil {
 			return failures.New(failures.KindForeignDatabase, "A file named "+name+suffix+" already exists. It is never repurposed.")
 		}
@@ -446,39 +453,73 @@ func validateRequest(root string, preview Preview, request *SetupRequest) error 
 	return nil
 }
 
-// hasWorkingCopy tells this device already holds a working catalog of the
-// dossier.
-func (service *Service) hasWorkingCopy(workspaceID string) bool {
-	if workspaceID == "" {
+// hasCatalog tells this Mac holds a catalog of the dossier, or a copy it can
+// be brought back from.
+func (service *Service) hasCatalog(workspaceID string) bool {
+	if workspaceID == "" || workspaceID != filepath.Base(workspaceID) {
 		return false
 	}
-	_, err := os.Stat(filepath.Join(service.paths.WorkspacesDirectory(), workspaceID, "catalog.db"))
-	return err == nil
+	directory := filepath.Join(service.paths.WorkspacesDirectory(), workspaceID)
+	for _, pattern := range []string{"dossier.db", "catalog.db", "local.db", "backups/*.db"} {
+		if found, _ := filepath.Glob(filepath.Join(directory, pattern)); len(found) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
-// newSession opens the working databases of a dossier and builds its
-// session; the caller fills the catalog and activates it.
+// newSession opens the databases of a dossier and builds its session; the
+// caller fills the catalog and activates it.
 func (service *Service) newSession(root string, workspaceID string, files applicationpaths.WorkspacePaths, databaseName string, mode session.Mode, reason string) (*session.Session, error) {
 	catalog, err := database.Open(files.CatalogFile(), database.SchemaCatalog)
 	if err != nil {
 		return nil, err
 	}
-	local, err := database.Open(files.LocalFile(), database.SchemaLocal)
+	// A read-only session writes nothing to the folder.
+	indexFile := files.ReadOnlyIndexFile()
+	if mode == session.ModeReadWrite {
+		indexFile = filepath.Join(root, databaseName)
+	}
+	index, err := database.OpenIndex(indexFile)
 	if err != nil {
 		_ = catalog.Close()
 		return nil, err
 	}
+	local, err := database.Open(files.LocalFile(), database.SchemaLocal)
+	if err == nil && mode == session.ModeReadWrite {
+		err = claimIndex(index, workspaceID, service.deviceID())
+	}
+	if err != nil {
+		_ = catalog.Close()
+		_ = index.Close()
+		return nil, err
+	}
 	next := &session.Session{
 		WorkspaceID: workspaceID, Root: root, Mode: mode, ReadOnlyReason: reason,
-		Catalog: catalog, Local: local, Settings: preferences.NewCatalogStore(catalog),
+		Catalog: catalog, Index: index, Local: local, Settings: preferences.NewCatalogStore(catalog),
 		DatabaseName: databaseName, CaseSensitive: atomicfile.CaseSensitive(root), Files: files,
 	}
 	next.Reload()
 	return next, nil
 }
 
-// openOwned opens a dossier this device may write: it reconciles the
-// snapshot in the folder with the working copy, then builds the session.
+// claimIndex empties an index built for another dossier or by another Mac.
+func claimIndex(index *sql.DB, workspaceID string, writerID string) error {
+	var owned int
+	if err := index.QueryRow(`SELECT COUNT(*) FROM dossier WHERE workspace_id = ? AND writer_id = ?`, workspaceID, writerID).Scan(&owned); err != nil || owned > 0 {
+		return err
+	}
+	if err := database.ClearIndex(index); err != nil {
+		return err
+	}
+	if _, err := index.Exec(`DELETE FROM dossier`); err != nil {
+		return err
+	}
+	_, err := index.Exec(`INSERT INTO dossier (workspace_id, writer_id) VALUES (?, ?)`, workspaceID, writerID)
+	return err
+}
+
+// openOwned opens a dossier this device may write.
 func (service *Service) openOwned(root string, preview Preview) (*session.Session, error) {
 	workspaceID := preview.Database.WorkspaceID
 	if workspaceID == "" {
@@ -488,8 +529,7 @@ func (service *Service) openOwned(root string, preview Preview) (*session.Sessio
 	if err != nil {
 		return nil, err
 	}
-	paused, err := service.reconcileWorkingCopy(root, preview, files)
-	if err != nil {
+	if err := service.prepareCatalog(root, preview, files); err != nil {
 		return nil, err
 	}
 	next, err := service.newSession(root, workspaceID, files, preview.Database.Name, session.ModeReadWrite, "")
@@ -500,22 +540,23 @@ func (service *Service) openOwned(root string, preview Preview) (*session.Sessio
 		return nil, err
 	}
 	// A deliberate writer handoff: this device has a verified copy.
-	if _, err := next.Catalog.Exec(`UPDATE workspace SET writer_id = ?`, service.deviceID()); err != nil {
+	if _, err := next.Catalog.Exec(`UPDATE workspace SET writer_id = ? WHERE writer_id <> ?`,
+		service.deviceID(), service.deviceID()); err != nil {
 		next.Close()
 		return nil, err
 	}
-	service.setPublication(Publication{State: PublicationCurrent, Generation: preview.Database.Generation})
-	if paused != "" {
-		service.setPublication(Publication{State: PublicationPaused, Message: paused, Generation: preview.Database.Generation})
-	} else if preferences.Bool(service.device.For(workspaceID), dirtyKey, false) {
-		service.setPublication(Publication{State: PublicationPending, Message: pendingMessage, Generation: preview.Database.Generation})
+	var generation int
+	_ = next.Catalog.QueryRow(`SELECT generation FROM workspace`).Scan(&generation)
+	service.setPublication(Publication{State: PublicationCurrent, Generation: generation})
+	if preferences.Bool(service.device.For(workspaceID), dirtyKey, false) {
+		service.setPublication(Publication{State: PublicationPending, Message: pendingMessage, Generation: generation})
 	}
 	return next, nil
 }
 
-// openReadOnly builds a throwaway catalog outside the dossier and opens
-// the folder for browsing and search. An owned snapshot seeds it, so
-// projects, entities and tags show.
+// openReadOnly builds a throwaway catalog and index outside the dossier and
+// opens the folder for browsing and search. A catalog this Mac can read seeds
+// it, so projects, entities and tags show.
 func (service *Service) openReadOnly(root string, preview Preview, reason string) (State, error) {
 	digest := sha256.Sum256([]byte(root))
 	workspaceID := readOnlyPrefix + hex.EncodeToString(digest[:workspaceIDHashSize])
@@ -529,8 +570,16 @@ func (service *Service) openReadOnly(root string, preview Preview, reason string
 		return State{}, err
 	}
 	if preview.Database.Owned && !preview.Database.NewerSchema {
-		if err := copyFile(filepath.Join(root, preview.Database.Name), files.CatalogFile()); err != nil {
-			slog.Warn("seeding the read-only catalog", "error", err.Error())
+		source := ""
+		if preview.Database.LegacyName != "" {
+			source = filepath.Join(root, preview.Database.LegacyName)
+		} else if found, err := service.paths.Workspace(preview.Database.WorkspaceID); err == nil {
+			source = found.CatalogFile()
+		}
+		if source != "" {
+			if err := copyFile(source, files.CatalogFile()); err != nil {
+				slog.Warn("seeding the read-only catalog", "error", err.Error())
+			}
 		}
 	}
 	next, err := service.newSession(root, workspaceID, files, preview.Database.Name, session.ModeReadOnly, reason)

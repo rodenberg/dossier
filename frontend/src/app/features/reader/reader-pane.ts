@@ -6,7 +6,7 @@ import type { Crumb } from '@backend/features/navigation';
 import { Actions } from '@core/actions';
 import { EditStore } from '@core/edit-store';
 import { MenuStore } from '@core/menu-store';
-import { baseName, formatSize, parentPath } from '@core/paths';
+import { baseName, formatSize, parentPath, samePath } from '@core/paths';
 import { ToastStore } from '@core/toast-store';
 import { UiStore } from '@core/ui-store';
 import { ViewStore } from '@core/view-store';
@@ -15,6 +15,7 @@ import { Autofocus } from '@shared/autofocus';
 import { FileIcon } from '@shared/file-icon';
 import { Icon } from '@shared/icon';
 import { IconButton } from '@shared/icon-button';
+import { ConfluenceNote } from './confluence-note';
 import { MarkdownPage } from './markdown-page';
 import { PdfViewer } from './pdf-viewer';
 
@@ -27,7 +28,7 @@ import { PdfViewer } from './pdf-viewer';
  */
 @Component({
   selector: 'app-reader-pane',
-  imports: [Icon, IconButton, FileIcon, MarkdownPage, PdfViewer, Autofocus],
+  imports: [Icon, IconButton, FileIcon, MarkdownPage, PdfViewer, Autofocus, ConfluenceNote],
   template: `
     <header class="toolbar">
       <nav class="breadcrumb" aria-label="Path">
@@ -44,20 +45,18 @@ import { PdfViewer } from './pdf-viewer';
           <span class="current">{{ workspace.state().name }}</span>
         }
       </nav>
-      @if (project(); as context) {
-        <button
-          type="button"
-          class="button"
-          [attr.title]="
-            context.isRoot
-              ? 'Project properties'
-              : 'Properties of ' +
-                context.project.displayName +
-                ', the project this folder belongs to'
-          "
-          (click)="ui.propertiesProjectId.set(context.project.id)"
-        >
-          <app-icon name="sliders" [size]="14" /> Properties
+      @if (projectsPage()) {
+        <app-icon-button
+          icon="sliders"
+          label="Filter projects"
+          (pressed)="ui.projectFiltersOpen.set(!ui.projectFiltersOpen())"
+        />
+      } @else if (project() || shownFolder()) {
+        <app-icon-button icon="sliders" [label]="propertiesLabel()" (pressed)="openProperties()" />
+      }
+      @if (view.target()?.kind === 'folder') {
+        <button type="button" class="button small ask-agent" (click)="askAgent()">
+          <app-icon name="sparkle" [size]="13" /> Ask agent
         </button>
       }
       @if (editor.editing()) {
@@ -111,6 +110,10 @@ import { PdfViewer } from './pdf-viewer';
       </div>
     }
 
+    @if (view.preview()?.kind === 'markdown' && !editor.editing()) {
+      <app-confluence-note [preview]="view.preview()!" />
+    }
+
     <div
       #scroller
       class="content scroll"
@@ -135,6 +138,8 @@ import { PdfViewer } from './pdf-viewer';
           <p class="muted">{{ view.target()?.path }}</p>
           <button type="button" class="button" (click)="view.retry()">Retry</button>
         </div>
+      } @else if (projectsPage()) {
+        <ng-content select="[projectsPage]" />
       } @else if (view.preview(); as preview) {
         @switch (preview.kind) {
           @case ('markdown') {
@@ -296,6 +301,10 @@ import { PdfViewer } from './pdf-viewer';
     </div>
   `,
   styles: `
+    .ask-agent {
+      flex: none;
+      gap: 5px;
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -572,6 +581,35 @@ export class ReaderPane {
   });
 
   protected readonly project = computed(() => this.view.preview()?.project ?? null);
+  /** The folder whose page is shown, empty on a file or the dossier root. */
+  protected readonly shownFolder = computed(() => {
+    const target = this.view.target();
+    return target?.kind === 'folder' ? target.path : '';
+  });
+  /** The projects folder has a page of its own: the list of projects. */
+  protected readonly projectsPage = computed(() => {
+    const projects = this.workspace.state().paths.projects;
+    return projects !== '' && samePath(this.shownFolder(), projects);
+  });
+  protected readonly propertiesLabel = computed(() => {
+    const context = this.project();
+    return !context || context.isRoot
+      ? 'Tags & properties'
+      : 'Tags & properties of ' + context.project.displayName + ', which this folder belongs to';
+  });
+
+  protected askAgent(): void {
+    this.ui.agentFolder.set(this.shownFolder());
+  }
+
+  protected openProperties(): void {
+    const context = this.project();
+    if (context) {
+      this.ui.propertiesProjectId.set(context.project.id);
+    } else {
+      void this.actions.openProperties(this.shownFolder());
+    }
+  }
   protected readonly isPdf = computed(() => this.view.preview()?.kind === 'pdf');
   /** Viewers that manage their own scrolling fill the pane. */
   protected readonly fills = computed(() => {

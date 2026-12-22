@@ -34,6 +34,8 @@ type Projects interface {
 	MoveImpact(current *session.Session, sourcePath string, isDirectory bool, destinationFolder string, newName string) (domain.MoveImpact, error)
 	// AfterMove applies the membership change of a moved folder.
 	AfterMove(current *session.Session, newPath string) error
+	// AfterRename renames the project whose folder got a new name.
+	AfterRename(current *session.Session, from string, to string) error
 	// EnsureFolderSidecar records a new folder created inside a project.
 	EnsureFolderSidecar(current *session.Session, folderPath string) error
 }
@@ -52,6 +54,7 @@ const (
 
 // Service is bound to the frontend as Files.
 type Service struct {
+	root           Root
 	holder         *session.Holder
 	publisher      eventbus.Publisher
 	requestPublish func(catalogMutation bool)
@@ -73,6 +76,24 @@ func NewService(holder *session.Holder, publisher eventbus.Publisher, requestPub
 	}
 	return &Service{holder: holder, publisher: publisher, requestPublish: requestPublish, projects: projects, index: index,
 		device: device, open: systemOpen, plans: map[string]*storedPlan{}, imports: map[string]*ImportPlan{}}
+}
+
+// Root keeps what the app puts at the dossier root allowed there.
+type Root interface {
+	Allow(current *session.Session, paths []string)
+}
+
+// SetRoot wires it.
+//
+//wails:ignore
+func (service *Service) SetRoot(root Root) {
+	service.root = root
+}
+
+func (service *Service) allow(current *session.Session, paths []string) {
+	if service.root != nil {
+		service.root.Allow(current, paths)
+	}
 }
 
 // SetOpener replaces the system open command, for tests.
@@ -248,6 +269,7 @@ func creationFailure(err error, name string) error {
 // afterWrite refreshes the index for paths the app wrote, tells the window
 // and schedules a snapshot.
 func (service *Service) afterWrite(current *session.Session, paths []string, note string) {
+	service.allow(current, paths)
 	if service.index != nil {
 		service.index.Changed(current, paths)
 	}

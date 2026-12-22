@@ -157,8 +157,11 @@ import { Toggle } from '@shared/toggle';
     <div class="card">
       <div class="line">
         <div class="text">
-          <span class="title">{{ workspace.state().databaseName }} in the dossier folder</span>
+          <span class="title">dossier.db on this Mac</span>
           <span class="hint">{{ publicationLine() }}</span>
+          <span class="hint">
+            Note text is indexed into {{ workspace.state().databaseName }} in the dossier folder.
+          </span>
         </div>
         <button
           type="button"
@@ -166,7 +169,7 @@ import { Toggle } from '@shared/toggle';
           [disabled]="!workspace.writable()"
           (click)="publish()"
         >
-          Publish now
+          Back up now
         </button>
       </div>
       @for (backup of backups(); track backup.name) {
@@ -236,14 +239,14 @@ export class GeneralSettings {
       return (
         'Up to date' +
         (this.moment(publication.publishedAt)
-          ? ', published at ' + this.moment(publication.publishedAt)
+          ? ', backed up at ' + this.moment(publication.publishedAt)
           : '')
       );
     }
     if (publication.state === 'none') {
-      return 'Not published from this Mac';
+      return 'Not written from this Mac';
     }
-    return publication.message || 'Changes saved locally. Dossier database update pending.';
+    return publication.message || 'Changes saved. Backup of the dossier database pending.';
   }
 
   private paths() {

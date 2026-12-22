@@ -5,6 +5,7 @@
 package indexing
 
 import (
+	"dossier/src/shared/database"
 	"sync"
 	"time"
 
@@ -12,6 +13,8 @@ import (
 	"dossier/src/shared/eventbus"
 	"dossier/src/shared/failures"
 	"dossier/src/shared/journal"
+	"dossier/src/shared/logbook"
+	"dossier/src/shared/preferences"
 	"dossier/src/shared/session"
 )
 
@@ -91,6 +94,31 @@ type Status struct {
 	Failures       []Failure `json:"failures"`
 }
 
+// Housekeeper tidies the dossier folder before it is indexed.
+type Housekeeper interface {
+	Tidy(current *session.Session)
+}
+
+// Exporter publishes what other tools read, once a run has indexed the dossier.
+type Exporter interface {
+	Export(current *session.Session)
+}
+
+// SetExporter wires the exporter.
+//
+//wails:ignore
+//wails:ignore
+func (service *Service) SetExporter(exporter Exporter) {
+	service.exporter = exporter
+}
+
+// SetHousekeeper wires the housekeeper.
+//
+//wails:ignore
+func (service *Service) SetHousekeeper(housekeeper Housekeeper) {
+	service.housekeeper = housekeeper
+}
+
 // Service is bound to the frontend as Indexing.
 type Service struct {
 	holder         *session.Holder
@@ -104,6 +132,13 @@ type Service struct {
 	status  Status
 	running *scanRun
 	watch   *watchLoop
+	// device holds how often the quick check runs; ticking ends it.
+	device  *preferences.DeviceStore
+	ticking chan struct{}
+	// housekeeper tidies the root before each run.
+	housekeeper Housekeeper
+	// exporter runs after each run.
+	exporter Exporter
 	// quiet suppresses the tree events of the app's own writes.
 	finished sync.WaitGroup
 }
@@ -129,6 +164,7 @@ func (service *Service) Start(current *session.Session) {
 	service.mutex.Unlock()
 	service.startWatching(current)
 	service.launch(current, ScopeQuick)
+	service.schedule(current)
 }
 
 // Stop ends the background work of a dossier: the watcher is disposed,
@@ -137,6 +173,7 @@ func (service *Service) Start(current *session.Session) {
 //
 //wails:ignore
 func (service *Service) Stop(current *session.Session) {
+	service.unschedule()
 	service.stopWatching()
 	service.mutex.Lock()
 	if service.running != nil {
@@ -165,6 +202,26 @@ func (service *Service) StartScan() (Status, error) {
 	if err := current.Online(); err != nil {
 		return service.Status(), err
 	}
+	service.launch(current, ScopeFull)
+	return service.Status(), nil
+}
+
+// Regenerate empties the content index and rebuilds everything derived from
+// the files. What the user decided, such as people and tags, is kept.
+func (service *Service) Regenerate() (Status, error) {
+	current, err := service.holder.Current()
+	if err != nil {
+		return Status{}, err
+	}
+	if err := current.Online(); err != nil {
+		return service.Status(), err
+	}
+	service.CancelScan()
+	service.finished.Wait()
+	if err := database.ClearIndex(current.Index); err != nil {
+		return service.Status(), failures.Wrap(failures.KindUnavailable, "The content index could not be cleared.", err)
+	}
+	logbook.Add(current.Local, logbook.Reindex, "The index was emptied to be rebuilt")
 	service.launch(current, ScopeFull)
 	return service.Status(), nil
 }

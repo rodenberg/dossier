@@ -17,6 +17,8 @@ export type {
     ScanProgressEvent,
     SettingsChangedEvent,
     Tag,
+    Todo,
+    TodosChangedEvent,
     TreeChangedEvent,
     WorkspaceChangedEvent
 } from "./models.js";

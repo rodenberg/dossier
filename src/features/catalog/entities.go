@@ -9,6 +9,7 @@ import (
 	"dossier/src/shared/catalogrows"
 	"dossier/src/shared/database"
 	"dossier/src/shared/failures"
+	"dossier/src/shared/logbook"
 	"dossier/src/shared/pathkeys"
 	"dossier/src/shared/session"
 	"dossier/src/shared/sidecar"
@@ -25,6 +26,8 @@ type EntityInput struct {
 	Color     string `json:"color"`
 	IconID    string `json:"iconId"`
 	IsDefault bool   `json:"isDefault"`
+	// ParentID is the entity it belongs to, empty at the top.
+	ParentID string `json:"parentId"`
 }
 
 // ListEntities returns the entities with their usage counts, archived
@@ -39,7 +42,8 @@ func (service *Service) ListEntities() ([]domain.Entity, error) {
 
 func listEntities(executor catalogrows.Executor) ([]domain.Entity, error) {
 	rows, err := executor.Query(`SELECT c.id, c.org_key, c.name, c.color, COALESCE(c.icon_id, ''), c.is_default,
-		c.archived_at IS NOT NULL, c.revision, (SELECT COUNT(*) FROM projects p WHERE p.entity_id = c.id)
+		c.archived_at IS NOT NULL, c.revision, (SELECT COUNT(*) FROM projects p WHERE p.entity_id = c.id),
+		COALESCE(c.parent_id, '')
 		FROM entities c ORDER BY c.archived_at IS NOT NULL, c.name_key`)
 	if err != nil {
 		return nil, err
@@ -49,7 +53,7 @@ func listEntities(executor catalogrows.Executor) ([]domain.Entity, error) {
 	for rows.Next() {
 		var entity domain.Entity
 		if err := rows.Scan(&entity.ID, &entity.OrgKey, &entity.Name, &entity.Color, &entity.IconID,
-			&entity.IsDefault, &entity.Archived, &entity.Revision, &entity.UsageCount); err != nil {
+			&entity.IsDefault, &entity.Archived, &entity.Revision, &entity.UsageCount, &entity.ParentID); err != nil {
 			return nil, err
 		}
 		entity.IconAddress = assetAddress(entity.IconID)
@@ -108,6 +112,9 @@ func saveEntity(transaction *sql.Tx, mutation domain.Mutation, input EntityInput
 		return "", false, failures.New(failures.KindNameTaken, "Another entity is already called \""+name+"\".")
 	}
 	orgKey := sidecar.OrgKey(input.OrgKey)
+	if err := checkParent(transaction, input.ID, input.ParentID); err != nil {
+		return "", false, err
+	}
 
 	if input.ID == "" {
 		if orgKey == "" {
@@ -125,8 +132,9 @@ func saveEntity(transaction *sql.Tx, mutation domain.Mutation, input EntityInput
 				return "", false, err
 			}
 		}
-		_, err := transaction.Exec(`INSERT INTO entities (id, org_key, name, name_key, color, icon_id, is_default) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			identifier, orgKey, name, nameKey, color, nullable(input.IconID), input.IsDefault)
+		_, err := transaction.Exec(`INSERT INTO entities (id, org_key, name, name_key, color, icon_id, is_default, parent_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, identifier, orgKey, name, nameKey, color, nullable(input.IconID), input.IsDefault,
+			nullable(input.ParentID))
 		return identifier, false, err
 	}
 
@@ -158,8 +166,26 @@ func saveEntity(transaction *sql.Tx, mutation domain.Mutation, input EntityInput
 		}
 	}
 	_, err = transaction.Exec(`UPDATE entities SET org_key = ?, name = ?, name_key = ?, color = ?, icon_id = ?, is_default = ?,
-		revision = revision + 1 WHERE id = ?`, orgKey, name, nameKey, color, nullable(input.IconID), input.IsDefault, input.ID)
+		parent_id = ?, revision = revision + 1 WHERE id = ?`, orgKey, name, nameKey, color, nullable(input.IconID), input.IsDefault,
+		nullable(input.ParentID), input.ID)
 	return input.ID, orgKey != previousKey, err
+}
+
+// checkParent refuses a parent that is missing, or that would make an entity
+// its own ancestor.
+func checkParent(transaction *sql.Tx, identifier string, parentID string) error {
+	for seen := map[string]bool{}; parentID != "" && !seen[parentID]; {
+		if parentID == identifier {
+			return failures.New(failures.KindInvalidInput, "An entity cannot be inside itself.")
+		}
+		seen[parentID] = true
+		var above string
+		if err := transaction.QueryRow(`SELECT COALESCE(parent_id, '') FROM entities WHERE id = ?`, parentID).Scan(&above); err != nil {
+			return notFound(err, "The parent entity no longer exists.")
+		}
+		parentID = above
+	}
+	return nil
 }
 
 func entityByID(executor catalogrows.Executor, identifier string) (domain.Entity, error) {
@@ -233,11 +259,16 @@ func (service *Service) ArchiveEntity(mutation domain.Mutation, entityID string,
 // DeleteEntity deletes an entity. One that still has projects is refused
 // unless reassignTo names where they go: another entity identifier, or
 // "unassigned".
-func (service *Service) DeleteEntity(mutation domain.Mutation, entityID string, reassignTo string) error {
+func (service *Service) DeleteEntity(mutation domain.Mutation, entityID string, reassignTo string) (failure error) {
 	current, err := service.holder.Writable(mutation.WorkspaceID)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if failure == nil {
+			logbook.Add(current.Local, logbook.Delete, "Deleted an entity")
+		}
+	}()
 	var usage int
 	if err := current.Catalog.QueryRow(`SELECT COUNT(*) FROM projects WHERE entity_id = ?`, entityID).Scan(&usage); err != nil {
 		return err
@@ -272,6 +303,11 @@ func (service *Service) DeleteEntity(mutation domain.Mutation, entityID string, 
 		if _, err := transaction.Exec(`UPDATE projects SET entity_id = ?, revision = revision + 1 WHERE entity_id = ?`, target, entityID); err != nil {
 			return err
 		}
+	}
+	// Entities inside it move up one level.
+	if _, err := transaction.Exec(`UPDATE entities SET parent_id = (SELECT parent_id FROM entities WHERE id = ?1),
+		revision = revision + 1 WHERE parent_id = ?1`, entityID); err != nil {
+		return err
 	}
 	if _, err := transaction.Exec(`DELETE FROM entities WHERE id = ?`, entityID); err != nil {
 		return err

@@ -2,6 +2,10 @@ package indexing
 
 import (
 	"context"
+	"dossier/src/shared/logbook"
+	"dossier/src/shared/markdown"
+	"dossier/src/shared/mentions"
+	"fmt"
 	"log/slog"
 	"os"
 	"sort"
@@ -36,6 +40,8 @@ type fileRow struct {
 	mtime      int64
 	md5        string
 	diskID     string
+	// stale tells the content index has no current entry for the file.
+	stale bool
 }
 
 // scanRun is one scan of one dossier.
@@ -122,6 +128,10 @@ func (service *Service) execute(run *scanRun) {
 		slog.Warn("starting the scan", "error", err.Error())
 	}
 	_, _ = current.Local.Exec(`DELETE FROM scan_seen`)
+	// The root is tidied first, so the walk sees the result.
+	if service.housekeeper != nil {
+		service.housekeeper.Tidy(current)
+	}
 	previous, err := loadPrevious(current)
 	if err != nil {
 		service.finish(run, "failed", "The index could not be read.")
@@ -172,6 +182,9 @@ func (service *Service) execute(run *scanRun) {
 	if !run.cancelled() && service.holder.Peek() == current {
 		service.resolvePendingLinks(run)
 		service.afterScan(run, complete)
+		if service.exporter != nil {
+			service.exporter.Export(current)
+		}
 	}
 	switch {
 	case run.cancelled():
@@ -200,7 +213,35 @@ func loadPrevious(current *session.Session) (map[string]fileRow, error) {
 		}
 		previous[key] = row
 	}
-	return previous, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return previous, markStale(current, previous)
+}
+
+// markStale flags the files whose entry in the content index is missing or
+// was made from other bytes, another path or an older parser.
+func markStale(current *session.Session, files map[string]fileRow) error {
+	rows, err := current.Index.Query(`SELECT file_id, path, source_md5 FROM documents WHERE parser_version = ?`, markdown.ParserVersion)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type entry struct{ path, md5 string }
+	indexed := map[int64]entry{}
+	for rows.Next() {
+		var identifier int64
+		var found entry
+		if err := rows.Scan(&identifier, &found.path, &found.md5); err != nil {
+			return err
+		}
+		indexed[identifier] = found
+	}
+	for key, row := range files {
+		row.stale = indexed[row.identifier] != entry{row.path, row.md5}
+		files[key] = row
+	}
+	return rows.Err()
 }
 
 // loadPreviousFolders snapshots the folder paths the index holds, by key.
@@ -260,7 +301,7 @@ func (service *Service) walk(run *scanRun, candidates chan<- candidate) {
 				continue
 			}
 			child := pathkeys.Join(folder, entry.Name())
-			if !run.rules.Eligible(child, information.IsDir()) {
+			if !run.rules.Indexed(child, information.IsDir()) {
 				continue
 			}
 			if information.IsDir() {
@@ -397,7 +438,7 @@ func (service *Service) removeMissing(run *scanRun) {
 			continue
 		}
 		// The same presence check an external removal gets.
-		if _, information, err := current.Locate(row.path); err == nil && information != nil && run.rules.Eligible(row.path, false) {
+		if _, information, err := current.Locate(row.path); err == nil && information != nil && run.rules.Indexed(row.path, false) {
 			continue
 		}
 		missing = append(missing, row)
@@ -424,7 +465,7 @@ func (service *Service) removeMissing(run *scanRun) {
 			if run.seenFolders[row.key] || run.underProtectedTree(row.key) {
 				continue
 			}
-			if _, information, err := current.Locate(row.path); err == nil && information != nil && information.IsDir() && run.rules.Eligible(row.path, true) {
+			if _, information, err := current.Locate(row.path); err == nil && information != nil && information.IsDir() && run.rules.Indexed(row.path, true) {
 				continue
 			}
 			if _, err := transaction.Exec(`DELETE FROM folders WHERE id = ?`, row.identifier); err == nil {
@@ -476,7 +517,7 @@ func (run *scanRun) dropFiles(missing []fileRow) int {
 		return 0
 	}
 	for _, identifier := range dropped {
-		_, _ = current.Local.Exec(`DELETE FROM search_documents WHERE rowid = ?`, identifier)
+		_ = database.RemoveDocument(current.Index, identifier)
 	}
 	return removed
 }
@@ -519,6 +560,10 @@ func (service *Service) afterScan(run *scanRun, complete bool) {
 	if service.sidecars != nil {
 		service.sidecars.Reconcile(current, nil, true)
 	}
+	// Tags and text may have changed: the "@tag" links follow.
+	if err := mentions.Relink(current); err != nil {
+		slog.Warn("linking mentions", "error", err.Error())
+	}
 	if service.converter != nil {
 		service.converter.Reconcile(current)
 	}
@@ -558,7 +603,21 @@ func (service *Service) finish(run *scanRun, state string, message string) {
 	}
 	// Only recent summaries are kept.
 	_, _ = run.current.Catalog.Exec(`DELETE FROM scan_runs WHERE id NOT IN (SELECT id FROM scan_runs ORDER BY started_at DESC LIMIT 20)`)
+	logRun(run, state, status)
 	run.cancel()
+}
+
+// logRun records a finished run. A quick check that found nothing is left out:
+// there is one every few minutes.
+func logRun(run *scanRun, state string, status Status) {
+	category, name := logbook.Indexing, "Quick check"
+	if run.scope == ScopeFull {
+		category, name = logbook.Reindex, "Full index"
+	} else if state == "complete" && status.Added+status.Changed+status.Removed+status.Failed == 0 {
+		return
+	}
+	logbook.Add(run.current.Local, category, fmt.Sprintf("%s %s: %d files, %d added, %d changed, %d removed, %d failed",
+		name, state, status.Scanned, status.Added, status.Changed, status.Removed, status.Failed))
 }
 
 // loadLastRun restores the summary of the last run after a restart.

@@ -179,7 +179,7 @@ import { Toggle } from '@shared/toggle';
                 }
               </div>
             </div>
-            <label for="database-name">Dossier database</label>
+            <label for="database-name">Content index</label>
             <div class="control">
               <input
                 id="database-name"

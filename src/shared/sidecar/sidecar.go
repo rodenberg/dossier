@@ -39,13 +39,15 @@ const (
 	FieldTicket    = "ticket"
 	FieldRepo      = "repo"
 	FieldCustom    = "custom"
+	// FieldConfluence is the key of the project's Confluence space.
+	FieldConfluence = "confluence_space"
 )
 
 // ManagedFields are the keys the app owns in a sidecar. Every other key is
 // local to the file and never touched.
 var ManagedFields = []string{
 	FieldSchema, FieldProjectID, FieldProject, FieldOrg, FieldPersonal, FieldStatus, FieldPriority,
-	FieldTags, FieldColor, FieldIcon, FieldAliases, FieldTicket, FieldRepo, FieldCustom,
+	FieldTags, FieldColor, FieldIcon, FieldAliases, FieldTicket, FieldRepo, FieldConfluence, FieldCustom,
 }
 
 // Statuses and priorities of the contract.
@@ -73,20 +75,21 @@ var (
 
 // Properties are the managed fields of a sidecar.
 type Properties struct {
-	Schema    int            `json:"schema"`
-	ProjectID string         `json:"projectId"`
-	Project   string         `json:"project"`
-	OrgKey    string         `json:"orgKey"`
-	Personal  bool           `json:"personal"`
-	Status    string         `json:"status"`
-	Priority  string         `json:"priority"`
-	Tags      []string       `json:"tags"`
-	Color     string         `json:"color"`
-	Icon      string         `json:"icon"`
-	Aliases   []string       `json:"aliases"`
-	Ticket    string         `json:"ticket"`
-	Repo      string         `json:"repo"`
-	Custom    map[string]any `json:"custom"`
+	Schema     int            `json:"schema"`
+	ProjectID  string         `json:"projectId"`
+	Project    string         `json:"project"`
+	OrgKey     string         `json:"orgKey"`
+	Personal   bool           `json:"personal"`
+	Status     string         `json:"status"`
+	Priority   string         `json:"priority"`
+	Tags       []string       `json:"tags"`
+	Color      string         `json:"color"`
+	Icon       string         `json:"icon"`
+	Aliases    []string       `json:"aliases"`
+	Ticket     string         `json:"ticket"`
+	Repo       string         `json:"repo"`
+	Confluence string         `json:"confluence"`
+	Custom     map[string]any `json:"custom"`
 }
 
 var (
@@ -102,7 +105,7 @@ func ValidColor(text string) bool {
 // TagKey normalises a tag label into its stored key: no leading "#", NFC,
 // case folded, inner whitespace turned into hyphens.
 func TagKey(label string) string {
-	trimmed := strings.TrimLeft(strings.TrimSpace(label), "#")
+	trimmed := strings.TrimLeft(strings.TrimSpace(label), "#@")
 	return strings.ReplaceAll(pathkeys.NameKey(trimmed), " ", "-")
 }
 
@@ -137,6 +140,7 @@ func (properties Properties) Normalize() Properties {
 	properties.Priority = strings.ToLower(strings.TrimSpace(properties.Priority))
 	properties.Ticket = strings.TrimSpace(properties.Ticket)
 	properties.Repo = strings.TrimSpace(properties.Repo)
+	properties.Confluence = strings.TrimSpace(properties.Confluence)
 	properties.Icon = strings.TrimSpace(properties.Icon)
 	properties.Color = strings.TrimSpace(properties.Color)
 
@@ -278,6 +282,7 @@ func read(document *frontmatter.Document) Properties {
 	properties.Aliases = list(document, FieldAliases)
 	properties.Ticket = text(document, FieldTicket)
 	properties.Repo = text(document, FieldRepo)
+	properties.Confluence = text(document, FieldConfluence)
 	if value, found := document.Value(FieldCustom); found {
 		if custom, isMap := value.(map[string]any); isMap {
 			properties.Custom = custom
@@ -395,6 +400,7 @@ func write(document *frontmatter.Document, properties Properties) error {
 		{FieldAliases, quotedList(properties.Aliases), len(properties.Aliases) > 0},
 		{FieldTicket, frontmatter.Quoted(properties.Ticket), properties.Ticket != ""},
 		{FieldRepo, frontmatter.Quoted(properties.Repo), properties.Repo != ""},
+		{FieldConfluence, frontmatter.Quoted(properties.Confluence), properties.Confluence != ""},
 		{FieldCustom, sortedCustom(properties.Custom), len(properties.Custom) > 0},
 	}
 	for _, step := range steps {
@@ -448,6 +454,7 @@ func Delta(before Properties, after Properties) []string {
 	compare(FieldAliases, sameList(before.Aliases, after.Aliases))
 	compare(FieldTicket, before.Ticket == after.Ticket)
 	compare(FieldRepo, before.Repo == after.Repo)
+	compare(FieldConfluence, before.Confluence == after.Confluence)
 	compare(FieldCustom, sameCustom(before.Custom, after.Custom))
 	return changed
 }

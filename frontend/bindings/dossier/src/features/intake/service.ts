@@ -26,6 +26,15 @@ export function Contents(): $CancellablePromise<$models.Inbox> {
 }
 
 /**
+ * Document returns the recorded text of a filed meeting or activity digest,
+ * by the path its history entry names. The journal folder is hidden from the
+ * tree, so it is read here.
+ */
+export function Document(path: string): $CancellablePromise<string> {
+    return $Call.ByID(3085737540, path);
+}
+
+/**
  * FileItems files review items into the chosen folders, each after its own
  * preflight. Only a successful move leaves the queue; a failed item stays,
  * with its reason, for a retry. One correction never creates a routing

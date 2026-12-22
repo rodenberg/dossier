@@ -89,7 +89,7 @@ func (dossier *fixture) file(relativePath string, title string) int64 {
 // text adds the search text of a file, extracted from the given digest.
 func (dossier *fixture) text(identifier int64, title string, body string, sourceDigest string) {
 	dossier.T.Helper()
-	if _, err := dossier.Session.Local.Exec(`INSERT INTO search_documents (rowid, title, headings, body, source_md5, parser_version)
+	if _, err := dossier.Session.Index.Exec(`INSERT INTO search_documents (rowid, title, headings, body, source_md5, parser_version)
 		VALUES (?, ?, '', ?, ?, ?)`, identifier, title, body, sourceDigest, parserNumber); err != nil {
 		dossier.T.Fatalf("adding the search text: %v", err)
 	}
@@ -698,7 +698,7 @@ func TestFilenameSearchWorksWithoutText(t *testing.T) {
 	})
 
 	t.Run("when the search text is gone", func(t *testing.T) {
-		if _, err := dossier.Session.Local.Exec(`DROP TABLE search_documents`); err != nil {
+		if _, err := dossier.Session.Index.Exec(`DROP TABLE search_documents`); err != nil {
 			t.Fatalf("dropping the search text: %v", err)
 		}
 		response, err := dossier.service.Search(Request{Query: "report"})

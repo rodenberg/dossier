@@ -16,6 +16,8 @@ type Entity struct {
 	Revision    int    `json:"revision"`
 	// UsageCount is the number of projects of the entity.
 	UsageCount int `json:"usageCount"`
+	// ParentID is the entity this one belongs to, empty at the top.
+	ParentID string `json:"parentId"`
 }
 
 // Tag is a record of the shared tag list.
@@ -64,6 +66,7 @@ type Project struct {
 	Initial       string         `json:"initial"`
 	Ticket        string         `json:"ticket"`
 	Repo          string         `json:"repo"`
+	Confluence    string         `json:"confluence"`
 	Tags          []Tag          `json:"tags"`
 	Aliases       []string       `json:"aliases"`
 	Custom        map[string]any `json:"custom"`

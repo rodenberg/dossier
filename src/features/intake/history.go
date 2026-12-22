@@ -81,12 +81,29 @@ func (service *Service) Contents() (Inbox, error) {
 		return Inbox{}, err
 	}
 	inbox := Inbox{Folder: current.Paths().Inbox, Files: []InboxFile{}}
+	captured, unreadable := captures(current)
+	for _, kind := range []string{kindMeeting, kindActivity} {
+		for _, found := range captured[kind] {
+			file := InboxFile{Path: found.path, Name: pathkeys.Base(found.path), Size: found.information.Size(),
+				Modified: found.information.ModTime(), State: "waiting", Rule: kind}
+			if reason, failed := service.failureOf(found); failed {
+				file.State, file.Reason = "failed", reason
+			}
+			service.mutex.Lock()
+			if service.processing[found.path] {
+				file.State = "processing"
+			}
+			service.mutex.Unlock()
+			inbox.Files = append(inbox.Files, file)
+		}
+	}
+	inbox.Blocked = unreadable
 	if inbox.Folder == "" {
 		return inbox, nil
 	}
 	rules := service.rulesOf(current)
 	arrivals, blocked := service.arrivals(current)
-	inbox.Blocked = blocked
+	inbox.Blocked += blocked
 	service.mutex.Lock()
 	for _, found := range arrivals {
 		file := InboxFile{Path: found.path, Name: pathkeys.Base(found.path), Size: found.information.Size(),

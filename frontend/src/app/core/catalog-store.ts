@@ -13,9 +13,7 @@ export class CatalogStore {
   readonly projects = signal<Project[]>([]);
   readonly swatches = signal<string[]>([]);
   /** Entities offered in pickers: archived ones are left out. */
-  readonly activeEntities = computed(() =>
-    this.entities().filter((entity) => !entity.archived),
-  );
+  readonly activeEntities = computed(() => this.entities().filter((entity) => !entity.archived));
   readonly defaultEntity = computed(() => this.entities().find((entity) => entity.isDefault));
 
   constructor() {

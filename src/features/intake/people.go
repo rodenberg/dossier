@@ -61,6 +61,15 @@ func parsePerson(value any) (personReference, bool) {
 			}
 		}
 	}
+	// A recorder without a display name repeats the address, or its local part,
+	// as the name.
+	if len(found.emails) > 0 {
+		local, _, _ := strings.Cut(found.emails[0], "@")
+		name := strings.TrimSpace(found.firstName + " " + found.lastName)
+		if strings.Contains(name, "@") || (strings.EqualFold(name, local) && strings.ContainsAny(local, "._")) {
+			found.firstName, found.lastName = "", ""
+		}
+	}
 	if found.firstName == "" {
 		found.firstName, found.lastName = found.lastName, ""
 	}

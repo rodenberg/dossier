@@ -441,6 +441,9 @@ func (service *Service) commit(current *session.Session, stored *storedPlan, opt
 		if err := service.projects.AfterMove(current, plan.DestinationPath); err != nil {
 			result.Unresolved = append(result.Unresolved, "project properties of "+plan.DestinationPath)
 		}
+		if err := service.projects.AfterRename(current, plan.SourcePath, plan.DestinationPath); err != nil {
+			result.Unresolved = append(result.Unresolved, "project name of "+plan.DestinationPath)
+		}
 	}
 	firstRewrite := len(steps) - len(stored.edits) + 1
 	changed := []string{plan.SourcePath, plan.DestinationPath}
@@ -467,6 +470,7 @@ func (service *Service) commit(current *session.Session, stored *storedPlan, opt
 	if service.index != nil {
 		service.index.Changed(current, changed)
 	}
+	service.allow(current, changed)
 	service.publisher.Publish(domain.EventTreeChanged, domain.TreeChangedEvent{
 		Folders: []string{pathkeys.Parent(plan.SourcePath), pathkeys.Parent(plan.DestinationPath)}, Files: changed})
 	service.requestPublish(true)
@@ -673,6 +677,7 @@ func (service *Service) Undo(mutation domain.Mutation, operationID string) (Undo
 	}
 	if payload.Folder {
 		_ = service.projects.AfterMove(current, payload.Source)
+		_ = service.projects.AfterRename(current, payload.Destination, payload.Source)
 	}
 	_ = operations.SetState(operationID, journal.StateUndone)
 	result.Message = "Moved " + pathkeys.Base(payload.Source) + " back"
@@ -689,6 +694,7 @@ func (service *Service) Undo(mutation domain.Mutation, operationID string) (Undo
 	if service.index != nil {
 		service.index.Changed(current, changed)
 	}
+	service.allow(current, changed)
 	service.publisher.Publish(domain.EventTreeChanged, domain.TreeChangedEvent{
 		Folders: []string{pathkeys.Parent(payload.Source), pathkeys.Parent(payload.Destination)}, Files: changed})
 	service.requestPublish(true)
@@ -741,6 +747,7 @@ func (service *Service) Recover(current *session.Session) {
 		}
 		if payload.Folder {
 			_ = service.projects.AfterMove(current, payload.Destination)
+			_ = service.projects.AfterRename(current, payload.Source, payload.Destination)
 		}
 		_ = operations.SetState(operation.ID, journal.StateComplete)
 		if service.index != nil {

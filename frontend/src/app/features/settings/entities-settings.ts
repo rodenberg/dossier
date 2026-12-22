@@ -4,6 +4,7 @@ import type { Entity } from '@backend/domain';
 import { Service as Catalog } from '@backend/features/catalog';
 import { CatalogStore } from '@core/catalog-store';
 import { ConfirmationStore } from '@core/confirmation-store';
+import { entityAndAbove, entityTree, indented } from '@core/entity-tree';
 import { readFailure } from '@core/runtime/failure';
 import { ToastStore } from '@core/toast-store';
 import { WorkspaceStore } from '@core/workspace-store';
@@ -11,6 +12,8 @@ import { Icon } from '@shared/icon';
 import { IconUpload } from '@shared/icon-upload';
 import { ProjectTile } from '@shared/project-tile';
 import { SwatchPicker } from '@shared/swatch-picker';
+import { ConfluenceForm } from './confluence-form';
+import { TicketSystemForm } from './ticket-system-form';
 
 interface Draft {
   id: string;
@@ -20,19 +23,28 @@ interface Draft {
   iconId: string;
   iconAddress: string;
   isDefault: boolean;
+  parentId: string;
   revision: number;
   archived: boolean;
   usageCount: number;
 }
 
 /**
- * Entities: a flat list. PPFA, CX and Personal are ordinary records. The
+ * Entities: a tree. PPFA, CX and Personal are ordinary records. The
  * key is a stable slug for links; renaming an entity never renames an org
  * note. The default applies to future projects only.
  */
 @Component({
   selector: 'app-entities-settings',
-  imports: [Icon, IconUpload, ProjectTile, SwatchPicker, NgTemplateOutlet],
+  imports: [
+    TicketSystemForm,
+    ConfluenceForm,
+    Icon,
+    IconUpload,
+    ProjectTile,
+    SwatchPicker,
+    NgTemplateOutlet,
+  ],
   template: `
     <div class="row">
       <input
@@ -53,9 +65,10 @@ interface Draft {
     </div>
     <div class="card">
       <ul class="list">
-        @for (entity of visible(); track entity.id) {
+        @for (node of visible(); track node.entity.id) {
+          @let entity = node.entity;
           <li>
-            <div class="item">
+            <div class="item" [style.padding-left.px]="14 + node.depth * 24">
               <app-project-tile
                 [initial]="entity.name.charAt(0).toUpperCase()"
                 [color]="entity.color"
@@ -123,6 +136,24 @@ interface Draft {
             </div>
           </div>
           <div>
+            <label class="label" for="entity-parent">Inside</label>
+            <select
+              id="entity-parent"
+              class="field"
+              (change)="patch({ parentId: $any($event.target).value })"
+            >
+              <option value="" [selected]="!current.parentId">Nothing (top level)</option>
+              @for (node of parents(); track node.entity.id) {
+                <option [value]="node.entity.id" [selected]="node.entity.id === current.parentId">
+                  {{ indented(node) }}
+                </option>
+              }
+            </select>
+            @if (current.parentId) {
+              <p class="hint">Without a ticket system of its own, it uses the one above it.</p>
+            }
+          </div>
+          <div>
             <span class="label">Color</span>
             <app-swatch-picker
               [value]="current.color"
@@ -144,6 +175,10 @@ interface Draft {
             />
             Default for new projects
           </label>
+          @if (current.id) {
+            <app-ticket-system-form [entityId]="current.id" />
+            <app-confluence-form [entityId]="current.id" />
+          }
           @if (failure()) {
             <p class="error-text" role="alert">{{ failure() }}</p>
           }
@@ -197,9 +232,18 @@ export class EntitiesSettings {
   protected readonly busy = signal(false);
   protected readonly visible = computed(() => {
     const needle = this.query().trim().toLocaleLowerCase();
-    return this.catalog
-      .entities()
-      .filter((entity) => needle === '' || entity.name.toLocaleLowerCase().includes(needle));
+    return entityTree(this.catalog.entities()).filter(
+      (node) => needle === '' || node.entity.name.toLocaleLowerCase().includes(needle),
+    );
+  });
+  protected readonly indented = indented;
+  /** An entity cannot go inside itself or anything below it. */
+  protected readonly parents = computed(() => {
+    const identifier = this.draft()?.id;
+    const entities = this.catalog.entities();
+    return entityTree(entities).filter(
+      (node) => !identifier || !entityAndAbove(entities, node.entity.id).includes(identifier),
+    );
   });
 
   constructor() {
@@ -216,6 +260,7 @@ export class EntitiesSettings {
       iconId: '',
       iconAddress: '',
       isDefault: false,
+      parentId: '',
       revision: 0,
       archived: false,
       usageCount: 0,
@@ -246,6 +291,7 @@ export class EntitiesSettings {
         color: draft.color,
         iconId: draft.iconId,
         isDefault: draft.isDefault,
+        parentId: draft.parentId,
       });
       this.draft.set(undefined);
       await this.catalog.reload();

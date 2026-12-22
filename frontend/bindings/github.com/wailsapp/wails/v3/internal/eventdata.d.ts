@@ -21,6 +21,7 @@ declare module "@wailsio/runtime" {
             "review:count-changed": domain$0.ReviewCountChangedEvent;
             "scan:progress": domain$0.ScanProgressEvent;
             "settings:changed": domain$0.SettingsChangedEvent;
+            "todos:changed": domain$0.TodosChangedEvent;
             "tree:changed": domain$0.TreeChangedEvent;
             "workspace:changed": domain$0.WorkspaceChangedEvent;
         }

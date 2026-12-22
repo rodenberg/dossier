@@ -30,7 +30,7 @@ import (
 
 const (
 	defaultColor         = "#087565"
-	conflictedCopyName   = "index (Ron's conflicted copy 2026-12-18).db"
+	conflictedCopyName   = "dossier (Ron's conflicted copy 2026-12-18).db"
 	userVersionOffset    = 60
 	newerSchemaVersion   = 999
 	privateDirectoryMode = fs.FileMode(0o700)
@@ -82,6 +82,7 @@ func (device *testDevice) launch() *runningApplication {
 	device.t.Helper()
 	application := &runningApplication{t: device.t, holder: session.NewHolder(), events: &sessiontest.Recorder{}}
 	application.Service = NewService(device.paths, device.store, application.holder, application.events, device.home)
+	application.backupEvery = 0
 	application.SetHooks(Hooks{
 		Opened: func(current *session.Session, setup *SetupRequest) {
 			call := "opened " + current.WorkspaceID
@@ -129,6 +130,16 @@ func (application *runningApplication) current() *session.Session {
 
 func (application *runningApplication) mutation() domain.Mutation {
 	return domain.Mutation{WorkspaceID: application.current().WorkspaceID}
+}
+
+// catalogFile is where this device keeps the catalog of a dossier.
+func (device *testDevice) catalogFile(state State) string {
+	device.t.Helper()
+	files, err := device.paths.Workspace(state.WorkspaceID)
+	if err != nil {
+		device.t.Fatalf("locating the catalog: %v", err)
+	}
+	return files.CatalogFile()
 }
 
 // newRoot returns an empty folder to use as a dossier, spelled the way the
@@ -324,6 +335,10 @@ func openCopy(t *testing.T, path string) *sql.DB {
 	t.Helper()
 	duplicate := filepath.Join(t.TempDir(), "copy.db")
 	copyTo(t, path, duplicate)
+	// The catalog keeps recent changes in its log until it is closed.
+	if exists(path + "-wal") {
+		copyTo(t, path+"-wal", duplicate+"-wal")
+	}
 	connection, err := sql.Open("sqlite", duplicate)
 	if err != nil {
 		t.Fatalf("opening a copy of %s: %v", filepath.Base(path), err)
@@ -419,8 +434,8 @@ func TestA01EmptyRootSetsUpOnce(t *testing.T) {
 	if !preview.Available || !preview.Readable || !preview.Writable || !preview.Empty || preview.SetUp {
 		t.Errorf("the empty folder is described as %+v", preview)
 	}
-	if preview.Database.Name != preferredDatabaseName || preview.Database.Owned {
-		t.Errorf("proposed database %+v, want a new %s", preview.Database, preferredDatabaseName)
+	if preview.Database.Name != preferredIndexName || preview.Database.Owned {
+		t.Errorf("proposed database %+v, want a new %s", preview.Database, preferredIndexName)
 	}
 	if preview.Projects.Suggested != "projects" || preview.Projects.Exists {
 		t.Errorf("proposed projects folder %+v, want a new \"projects\"", preview.Projects)
@@ -439,7 +454,7 @@ func TestA01EmptyRootSetsUpOnce(t *testing.T) {
 	if !state.Open || state.Mode != string(session.ModeReadWrite) || state.Root != root || state.Name != filepath.Base(root) {
 		t.Errorf("state after setup is %+v", state)
 	}
-	if state.DatabaseName != preferredDatabaseName || state.Paths.Projects != "projects" || state.Paths.Inbox != "inbox" {
+	if state.DatabaseName != preferredIndexName || state.Paths.Projects != "projects" || state.Paths.Inbox != "inbox" {
 		t.Errorf("state after setup maps %+v with database %q", state.Paths, state.DatabaseName)
 	}
 	if state.Publication.State != PublicationCurrent || state.Publication.Generation != 1 {
@@ -449,14 +464,14 @@ func TestA01EmptyRootSetsUpOnce(t *testing.T) {
 		t.Errorf("hooks ran as %q", first.hookCalls)
 	}
 
-	assertNames(t, "the dossier folder", entryNames(t, root), "inbox", preferredDatabaseName, "projects")
+	assertNames(t, "the dossier folder", entryNames(t, root), "inbox", preferredIndexName, "projects")
 	assertNames(t, "the inbox", entryNames(t, filepath.Join(root, "inbox")), session.UnknownFolder)
 	assertNames(t, "the projects folder", entryNames(t, filepath.Join(root, "projects")))
-	header, err := database.ProbeHeader(filepath.Join(root, preferredDatabaseName))
-	if err != nil || !header.Owned() {
-		t.Errorf("the root database has header %+v (%v), want a Dossier catalog", header, err)
+	header, err := database.ProbeHeader(filepath.Join(root, preferredIndexName))
+	if err != nil || !header.IsIndex() {
+		t.Errorf("the root database has header %+v (%v), want a Dossier index", header, err)
 	}
-	published := openCopy(t, filepath.Join(root, preferredDatabaseName))
+	published := openCopy(t, device.catalogFile(state))
 	if rows := count(t, published, `SELECT COUNT(*) FROM workspace WHERE id = ? AND generation = 1`, state.WorkspaceID); rows != 1 {
 		t.Errorf("the root database holds %d matching workspace rows, want 1", rows)
 	}
@@ -494,132 +509,13 @@ func TestA01EmptyRootSetsUpOnce(t *testing.T) {
 	assertNames(t, "the working copies of the device", entryNames(t, device.paths.WorkspacesDirectory()), state.WorkspaceID)
 }
 
-func TestA02ForeignDatabasesAreNeverTouched(t *testing.T) {
-	device := newTestDevice(t)
-	root := newRoot(t)
-	writeFile(t, root, "1 - Projects/Data Warehouse/_index.md", "# Data Warehouse\n")
-	writeFile(t, root, "2 - Activities/standup.md", "# Standup\n")
-	foreignNames := []string{"index.db", "content.db"}
-	foreign := map[string]entryState{}
-	for _, name := range foreignNames {
-		writeForeignDatabase(t, filepath.Join(root, name))
-		foreign[name] = stateOf(t, filepath.Join(root, name))
-	}
-	assertForeignUntouched := func(step string) {
-		t.Helper()
-		for _, name := range foreignNames {
-			if now := stateOf(t, filepath.Join(root, name)); !now.same(foreign[name]) {
-				t.Errorf("%s changed %s: %+v became %+v", step, name, foreign[name], now)
-			}
-			for _, suffix := range []string{"-journal", "-wal", "-shm"} {
-				if exists(filepath.Join(root, name+suffix)) {
-					t.Errorf("%s left %s beside the foreign database", step, name+suffix)
-				}
-			}
-		}
-	}
-	application := device.launch()
-
-	before := snapshotTree(t, root)
-	preview, err := application.Inspect(root)
-	if err != nil {
-		t.Fatalf("inspecting: %v", err)
-	}
-	assertTreeUnchanged(t, root, before)
-	if preview.Database.Name != fallbackDatabaseName || preview.Database.Owned || preview.Database.NeedsAlternate {
-		t.Errorf("proposed database %+v, want a new %s", preview.Database, fallbackDatabaseName)
-	}
-	if len(preview.Database.Occupied) != 1 || preview.Database.Occupied[0].Name != "index.db" || preview.Database.Occupied[0].Reason == "" {
-		t.Errorf("occupied names are %+v, want index.db with a reason", preview.Database.Occupied)
-	}
-	if preview.Projects.Suggested != "1 - Projects" || !preview.Projects.Exists || preview.Empty {
-		t.Errorf("today's layout is described as projects %+v, empty %v", preview.Projects, preview.Empty)
-	}
-
-	request := SetupRequest{Path: root, ProjectsPath: preview.Projects.Suggested, InboxPath: preview.Inbox.Suggested}
-	for _, taken := range []string{"index.db", "Index.DB", "content.db"} {
-		refused := request
-		refused.DatabaseName = taken
-		if _, err := application.Initialize(refused); !failures.Is(err, failures.KindForeignDatabase) {
-			t.Errorf("setup with database %q gave %v, want a foreign database failure", taken, err)
-		}
-		assertTreeUnchanged(t, root, before)
-	}
-	assertNames(t, "the working copies after refused setups", entryNames(t, device.paths.WorkspacesDirectory()))
-
-	request.DatabaseName = preview.Database.Name
-	state, err := application.Initialize(request)
-	if err != nil {
-		t.Fatalf("setting up beside the foreign databases: %v", err)
-	}
-	assertForeignUntouched("setup")
-	if state.DatabaseName != fallbackDatabaseName {
-		t.Errorf("the dossier database is %q, want %s", state.DatabaseName, fallbackDatabaseName)
-	}
-	assertNames(t, "the dossier folder", entryNames(t, root),
-		"1 - Projects", "2 - Activities", "content.db", "inbox", "index.db", fallbackDatabaseName)
-	if header, err := database.ProbeHeader(filepath.Join(root, fallbackDatabaseName)); err != nil || !header.Owned() {
-		t.Errorf("%s has header %+v (%v), want a Dossier catalog", fallbackDatabaseName, header, err)
-	}
-
-	// Ordinary work, a clean quit and the next launches leave them alone too.
-	insertEntity(t, application.current().Catalog, "PPFA")
-	if _, err := application.PublishSnapshot(); err != nil {
-		t.Fatalf("publishing: %v", err)
-	}
-	if _, err := application.UpdateRules(application.mutation(), strings.Join(append(visibility.DefaultPatterns(), "*.bak"), "\n")); err != nil {
-		t.Fatalf("updating the rules: %v", err)
-	}
-	application.Shutdown()
-	assertForeignUntouched("publishing and quitting")
-
-	reopened, err := device.launch().Open(root)
-	if err != nil || reopened.WorkspaceID != state.WorkspaceID || reopened.DatabaseName != fallbackDatabaseName {
-		t.Fatalf("reopening gave %+v (%v), want the same dossier on %s", reopened, err, fallbackDatabaseName)
-	}
-	assertForeignUntouched("reopening")
-
-	if _, err := newTestDevice(t).launch().OpenReadOnly(root); err != nil {
-		t.Fatalf("opening read-only on another device: %v", err)
-	}
-	assertForeignUntouched("opening read-only")
-}
-
-func TestOwnedCatalogIsReusedWhenTheOtherNameBecomesFree(t *testing.T) {
-	device := newTestDevice(t)
-	root := newRoot(t)
-	writeForeignDatabase(t, filepath.Join(root, "index.db"))
-	application := device.launch()
-	state := application.setUp(root)
-	application.Shutdown()
-
-	if err := os.Remove(filepath.Join(root, "index.db")); err != nil {
-		t.Fatalf("removing the foreign database: %v", err)
-	}
-	relaunched := device.launch()
-	preview, err := relaunched.Inspect(root)
-	if err != nil {
-		t.Fatalf("inspecting: %v", err)
-	}
-	if !preview.SetUp || !preview.Database.Owned || preview.Database.Name != fallbackDatabaseName || preview.Database.WorkspaceID != state.WorkspaceID {
-		t.Errorf("proposal is %+v, want the owned %s reused", preview.Database, fallbackDatabaseName)
-	}
-	reopened, err := relaunched.Open(root)
-	if err != nil || reopened.WorkspaceID != state.WorkspaceID || reopened.DatabaseName != fallbackDatabaseName {
-		t.Errorf("reopening gave %+v (%v)", reopened, err)
-	}
-	if exists(filepath.Join(root, "index.db")) {
-		t.Errorf("a second database was created under the freed name")
-	}
-}
-
 func TestAlternateDatabaseNameSurvivesRestart(t *testing.T) {
 	const alternateName = "catalog.db"
 	device := newTestDevice(t)
 	root := newRoot(t)
 	makeFolder(t, root, "projects")
 	foreign := map[string]entryState{}
-	for _, name := range []string{preferredDatabaseName, fallbackDatabaseName} {
+	for _, name := range []string{preferredIndexName, fallbackIndexName} {
 		writeForeignDatabase(t, filepath.Join(root, name))
 		foreign[name] = stateOf(t, filepath.Join(root, name))
 	}
@@ -671,15 +567,12 @@ func TestAlternateDatabaseNameSurvivesRestart(t *testing.T) {
 	copyTo(t, filepath.Join(root, alternateName), filepath.Join(root, conflictedAlternate))
 	relaunched = device.launch()
 	preview, err = relaunched.Inspect(root)
-	if err != nil || !preview.Database.Owned || preview.Database.Name != alternateName || !preview.Database.Conflicted {
-		t.Errorf("beside a conflicted copy the proposal is %+v (%v), want %s and the conflict reported", preview.Database, err, alternateName)
+	if err != nil || !preview.Database.Owned || preview.Database.Name != alternateName {
+		t.Errorf("beside a conflicted copy the proposal is %+v (%v), want %s", preview.Database, err, alternateName)
 	}
 	reopened, err = relaunched.Open(root)
 	if err != nil || reopened.DatabaseName != alternateName || reopened.WorkspaceID != state.WorkspaceID {
 		t.Errorf("beside a conflicted copy the dossier reopened as %+v (%v)", reopened, err)
-	}
-	if _, err := relaunched.PublishSnapshot(); !failures.Is(err, failures.KindPublicationPaused) {
-		t.Errorf("publishing beside a conflicted copy gave %v, want paused", err)
 	}
 	if err := os.Remove(filepath.Join(root, conflictedAlternate)); err != nil {
 		t.Fatalf("removing the conflicted copy: %v", err)
@@ -692,7 +585,7 @@ func TestAlternateDatabaseNameSurvivesRestart(t *testing.T) {
 			t.Errorf("%s changed: %+v became %+v", name, was, now)
 		}
 	}
-	assertNames(t, "the dossier folder", entryNames(t, root), alternateName, "inbox", preferredDatabaseName, fallbackDatabaseName, "projects")
+	assertNames(t, "the dossier folder", entryNames(t, root), alternateName, "inbox", preferredIndexName, fallbackIndexName, "projects")
 }
 
 func TestOccupiedDatabaseNamesAreNeverProposed(t *testing.T) {
@@ -701,21 +594,21 @@ func TestOccupiedDatabaseNamesAreNeverProposed(t *testing.T) {
 		occupy  func(t *testing.T, root string)
 		skipped bool
 	}{
-		{"database of another tool", func(t *testing.T, root string) { writeForeignDatabase(t, filepath.Join(root, preferredDatabaseName)) }, false},
-		{"file that is not a database", func(t *testing.T, root string) { writeFile(t, root, preferredDatabaseName, "plain text") }, false},
-		{"empty file", func(t *testing.T, root string) { writeFile(t, root, preferredDatabaseName, "") }, false},
-		{"folder", func(t *testing.T, root string) { makeFolder(t, root, preferredDatabaseName) }, false},
+		{"database of another tool", func(t *testing.T, root string) { writeForeignDatabase(t, filepath.Join(root, preferredIndexName)) }, false},
+		{"file that is not a database", func(t *testing.T, root string) { writeFile(t, root, preferredIndexName, "plain text") }, false},
+		{"empty file", func(t *testing.T, root string) { writeFile(t, root, preferredIndexName, "") }, false},
+		{"folder", func(t *testing.T, root string) { makeFolder(t, root, preferredIndexName) }, false},
 		{"symbolic link", func(t *testing.T, root string) {
 			target := filepath.Join(t.TempDir(), "elsewhere.db")
 			writeForeignDatabase(t, target)
-			if err := os.Symlink(target, filepath.Join(root, preferredDatabaseName)); err != nil {
+			if err := os.Symlink(target, filepath.Join(root, preferredIndexName)); err != nil {
 				t.Fatalf("linking: %v", err)
 			}
 		}, false},
-		{"stray write-ahead log", func(t *testing.T, root string) { writeFile(t, root, preferredDatabaseName+"-wal", "log") }, false},
-		{"stray rollback journal", func(t *testing.T, root string) { writeFile(t, root, preferredDatabaseName+"-journal", "journal") }, false},
+		{"stray write-ahead log", func(t *testing.T, root string) { writeFile(t, root, preferredIndexName+"-wal", "log") }, false},
+		{"stray rollback journal", func(t *testing.T, root string) { writeFile(t, root, preferredIndexName+"-journal", "journal") }, false},
 		{"locked file", func(t *testing.T, root string) {
-			locked := writeFile(t, root, preferredDatabaseName, "cannot be read")
+			locked := writeFile(t, root, preferredIndexName, "cannot be read")
 			if err := os.Chmod(locked, unreadableMode); err != nil {
 				t.Fatalf("locking: %v", err)
 			}
@@ -737,18 +630,18 @@ func TestOccupiedDatabaseNamesAreNeverProposed(t *testing.T) {
 			if err != nil {
 				t.Fatalf("inspecting: %v", err)
 			}
-			if preview.Database.Name != fallbackDatabaseName || preview.Database.Owned || preview.SetUp {
-				t.Errorf("the proposal is %+v, want a new %s", preview.Database, fallbackDatabaseName)
+			if preview.Database.Name != fallbackIndexName || preview.Database.Owned || preview.SetUp {
+				t.Errorf("the proposal is %+v, want a new %s", preview.Database, fallbackIndexName)
 			}
-			if len(preview.Database.Occupied) != 1 || preview.Database.Occupied[0].Name != preferredDatabaseName || preview.Database.Occupied[0].Reason == "" {
-				t.Errorf("occupied names are %+v, want %s with a reason", preview.Database.Occupied, preferredDatabaseName)
+			if len(preview.Database.Occupied) != 1 || preview.Database.Occupied[0].Name != preferredIndexName || preview.Database.Occupied[0].Reason == "" {
+				t.Errorf("occupied names are %+v, want %s with a reason", preview.Database.Occupied, preferredIndexName)
 			}
-			_, err = application.Initialize(SetupRequest{Path: root, ProjectsPath: "projects", InboxPath: "inbox", DatabaseName: preferredDatabaseName})
+			_, err = application.Initialize(SetupRequest{Path: root, ProjectsPath: "projects", InboxPath: "inbox", DatabaseName: preferredIndexName})
 			assertKind(t, err, failures.KindForeignDatabase)
 			assertTreeUnchanged(t, root, before)
 
 			state, err := application.Initialize(SetupRequest{Path: root, ProjectsPath: "projects", InboxPath: "inbox"})
-			if err != nil || state.DatabaseName != fallbackDatabaseName {
+			if err != nil || state.DatabaseName != fallbackIndexName {
 				t.Fatalf("setting up beside the occupied name gave %+v (%v)", state, err)
 			}
 			for path, was := range before {
@@ -859,7 +752,7 @@ func TestInspectWritesNothing(t *testing.T) {
 			owner := newTestDevice(t).launch()
 			owner.setUp(root)
 			owner.Shutdown()
-			copyTo(t, filepath.Join(root, preferredDatabaseName), filepath.Join(root, conflictedCopyName))
+			copyTo(t, filepath.Join(root, preferredIndexName), filepath.Join(root, conflictedCopyName))
 		}},
 	}
 	for _, testCase := range cases {
@@ -1196,8 +1089,8 @@ func TestInitializeStoresReviewedRulesAsRelativeSettings(t *testing.T) {
 	if state.Paths != (session.Paths{Projects: "work", Inbox: "intake", Meetings: "meetings"}) {
 		t.Errorf("mapped folders are %+v", state.Paths)
 	}
-	if state.DatabaseName != preferredDatabaseName {
-		t.Errorf("without a chosen name the database is %q, want the proposed %s", state.DatabaseName, preferredDatabaseName)
+	if state.DatabaseName != preferredIndexName {
+		t.Errorf("without a chosen name the database is %q, want the proposed %s", state.DatabaseName, preferredIndexName)
 	}
 	current := application.current()
 	if !reflect.DeepEqual(session.LoadPatterns(current.Settings), patterns) {
@@ -1216,8 +1109,8 @@ func TestInitializeStoresReviewedRulesAsRelativeSettings(t *testing.T) {
 		t.Errorf("the central meetings folder was created although nothing needs it yet")
 	}
 
-	// The portable database carries relative paths only.
-	published := openCopy(t, filepath.Join(root, preferredDatabaseName))
+	// The catalog carries relative paths only.
+	published := openCopy(t, application.current().Files.CatalogFile())
 	rows, err := published.Query(`SELECT key, value FROM settings`)
 	if err != nil {
 		t.Fatalf("reading the published settings: %v", err)
@@ -1305,17 +1198,20 @@ func TestOpenReadOnlyWritesNothing(t *testing.T) {
 		before := snapshotTree(t, root)
 
 		reader := newTestDevice(t).launch()
-		state, err := reader.Open(root)
+		if _, err := reader.Open(root); !failures.Is(err, failures.KindNotFound) {
+			t.Errorf("a Mac without the catalog gave %v, want not set up", err)
+		}
+		state, err := reader.OpenReadOnly(root)
 		if err != nil {
 			t.Fatalf("opening on the second Mac: %v", err)
 		}
-		if state.Mode != string(session.ModeReadOnly) || !strings.Contains(state.ReadOnlyReason, "Another Mac") {
-			t.Errorf("the second Mac opened %+v, want read-only because another Mac writes", state)
+		if state.Mode != string(session.ModeReadOnly) {
+			t.Errorf("the second Mac opened %+v, want read-only", state)
 		}
 		if state.WorkspaceID == writerState.WorkspaceID {
 			t.Errorf("the read-only catalog shares the working copy identifier of the writer")
 		}
-		if entityCount(t, reader.current().Catalog, "PPFA") != 1 {
+		if entityCount(t, reader.current().Catalog, "PPFA") != 0 {
 			t.Errorf("the published catalog did not seed the read-only one")
 		}
 		if state.Paths.Projects != "projects" || state.Paths.Inbox != "inbox" {
@@ -1375,11 +1271,10 @@ func TestNewerSchemaOpensReadOnly(t *testing.T) {
 	device := newTestDevice(t)
 	root := newRoot(t)
 	owner := device.launch()
-	owner.setUp(root)
+	rootFile := device.catalogFile(owner.setUp(root))
 	owner.Shutdown()
 
 	// The same catalog as a later version of the app would leave it.
-	rootFile := filepath.Join(root, preferredDatabaseName)
 	content, err := os.ReadFile(rootFile)
 	if err != nil {
 		t.Fatalf("reading the published database: %v", err)
@@ -1408,314 +1303,12 @@ func TestNewerSchemaOpensReadOnly(t *testing.T) {
 
 // divergedDossier sets up a dossier, makes a local change that is not
 // published yet and lets another writer's snapshot arrive in the folder.
-type divergedDossier struct {
-	device      *testDevice
-	application *runningApplication
-	root        string
-	rootFile    string
-	// arrived is the state of the other writer's database in the folder.
-	arrived entryState
-}
 
 const (
 	localEntity = "This Mac Entity"
 	otherEntity = "Other Mac Entity"
 )
 
-func newDivergedDossier(t *testing.T) *divergedDossier {
-	t.Helper()
-	diverged := &divergedDossier{device: newTestDevice(t), root: newRoot(t)}
-	diverged.application = diverged.device.launch()
-	state := diverged.application.setUp(diverged.root)
-	diverged.rootFile = filepath.Join(diverged.root, state.DatabaseName)
-
-	other := otherWriterSnapshot(t, diverged.rootFile, otherEntity)
-	insertEntity(t, diverged.application.current().Catalog, localEntity)
-	arriveInFolder(t, other, diverged.rootFile)
-	diverged.arrived = stateOf(t, diverged.rootFile)
-	diverged.application.events.Reset()
-	return diverged
-}
-
-func (diverged *divergedDossier) assertFolderKeepsOtherVersion(t *testing.T, step string) {
-	t.Helper()
-	if now := stateOf(t, diverged.rootFile); !now.same(diverged.arrived) {
-		t.Errorf("%s replaced the other writer's database in the folder", step)
-	}
-	for _, name := range entryNames(t, diverged.root) {
-		if strings.HasPrefix(name, visibility.TransactionPrefix) {
-			t.Errorf("%s left the staging file %s in the folder", step, name)
-		}
-	}
-}
-
-func assertOnlyEntity(t *testing.T, label string, connection *sql.DB, present string, absent string) {
-	t.Helper()
-	if entityCount(t, connection, present) != 1 {
-		t.Errorf("%s lacks %q", label, present)
-	}
-	if entityCount(t, connection, absent) != 0 {
-		t.Errorf("%s holds %q: the two versions were merged", label, absent)
-	}
-}
-
-func TestA16DivergedSnapshotPausesPublication(t *testing.T) {
-	t.Run("another writer replaced the snapshot", func(t *testing.T) {
-		diverged := newDivergedDossier(t)
-		application := diverged.application
-
-		publication, err := application.PublishSnapshot()
-		assertKind(t, err, failures.KindPublicationPaused)
-		if publication.State != PublicationPaused || publication.Message == "" {
-			t.Errorf("publication is %+v, want paused with a message", publication)
-		}
-		diverged.assertFolderKeepsOtherVersion(t, "the refused publication")
-		paused := application.events.Named(domain.EventPublicationChanged)
-		if len(paused) != 1 || paused[0].Payload.(domain.PublicationChangedEvent).State != PublicationPaused {
-			t.Errorf("publication events are %+v, want one pause", paused)
-		}
-		if state := application.State(); state.Publication.State != PublicationPaused || !state.Open || state.Mode != string(session.ModeReadWrite) {
-			t.Errorf("state is %+v, want the dossier open with publication paused", state)
-		}
-
-		// It stays paused: nothing wins by being last.
-		if _, err := application.PublishSnapshot(); !failures.Is(err, failures.KindPublicationPaused) {
-			t.Errorf("publishing again gave %v, want still paused", err)
-		}
-		diverged.assertFolderKeepsOtherVersion(t, "the second refused publication")
-		assertOnlyEntity(t, "the working catalog", application.current().Catalog, localEntity, otherEntity)
-
-		if _, err := application.ResolvePublication(application.mutation(), "newest"); !failures.Is(err, failures.KindInvalidInput) {
-			t.Errorf("an unknown choice gave %v, want invalid input", err)
-		}
-		if application.Publication().State != PublicationPaused {
-			t.Errorf("an unknown choice ended the pause")
-		}
-		diverged.assertFolderKeepsOtherVersion(t, "the unknown choice")
-	})
-
-	t.Run("keeping this Mac's version keeps the folder version as a backup", func(t *testing.T) {
-		diverged := newDivergedDossier(t)
-		application := diverged.application
-		if _, err := application.PublishSnapshot(); !failures.Is(err, failures.KindPublicationPaused) {
-			t.Fatalf("publishing gave %v, want paused", err)
-		}
-
-		state, err := application.ResolvePublication(application.mutation(), "keepLocal")
-		if err != nil {
-			t.Fatalf("keeping the local version: %v", err)
-		}
-		if state.Publication.State != PublicationCurrent {
-			t.Errorf("publication is %+v after the choice, want current", state.Publication)
-		}
-		assertOnlyEntity(t, "the database in the folder", openCopy(t, diverged.rootFile), localEntity, otherEntity)
-		kept := backupsNamed(t, application.current(), "folder-version-")
-		if len(kept) != 1 {
-			t.Fatalf("the folder version was kept as %q, want one backup", kept)
-		}
-		if digest := fileDigest(t, kept[0]); digest != diverged.arrived.digest {
-			t.Errorf("the kept folder version is not the one that was in the folder")
-		}
-		assertOnlyEntity(t, "the kept folder version", openCopy(t, kept[0]), otherEntity, localEntity)
-		if _, err := application.PublishSnapshot(); err != nil {
-			t.Errorf("publishing after the choice: %v", err)
-		}
-	})
-
-	t.Run("taking the folder version keeps this Mac's version as a backup", func(t *testing.T) {
-		diverged := newDivergedDossier(t)
-		application := diverged.application
-		if _, err := application.PublishSnapshot(); !failures.Is(err, failures.KindPublicationPaused) {
-			t.Fatalf("publishing gave %v, want paused", err)
-		}
-		workspaceID := application.current().WorkspaceID
-
-		state, err := application.ResolvePublication(application.mutation(), "useFolder")
-		if err != nil {
-			t.Fatalf("taking the folder version: %v", err)
-		}
-		if !state.Open || state.WorkspaceID != workspaceID || state.Publication.State != PublicationCurrent {
-			t.Errorf("state is %+v, want the same dossier open and published", state)
-		}
-		assertOnlyEntity(t, "the working catalog", application.current().Catalog, otherEntity, localEntity)
-		assertOnlyEntity(t, "the database in the folder", openCopy(t, diverged.rootFile), otherEntity, localEntity)
-		kept := backupsNamed(t, application.current(), "local-version-")
-		if len(kept) != 1 {
-			t.Fatalf("the local version was kept as %q, want one backup", kept)
-		}
-		assertOnlyEntity(t, "the kept local version", openCopy(t, kept[0]), localEntity, otherEntity)
-		if err := database.Verify(kept[0]); err != nil {
-			t.Errorf("the kept local version does not verify: %v", err)
-		}
-	})
-
-	t.Run("a conflicted copy pauses publication", func(t *testing.T) {
-		device := newTestDevice(t)
-		root := newRoot(t)
-		application := device.launch()
-		state := application.setUp(root)
-		rootFile := filepath.Join(root, state.DatabaseName)
-		conflicted := filepath.Join(root, conflictedCopyName)
-		arriveInFolder(t, otherWriterSnapshot(t, rootFile, otherEntity), conflicted)
-		insertEntity(t, application.current().Catalog, localEntity)
-		published, conflictedState := stateOf(t, rootFile), stateOf(t, conflicted)
-
-		publication, err := application.PublishSnapshot()
-		assertKind(t, err, failures.KindPublicationPaused)
-		if publication.State != PublicationPaused || !strings.Contains(publication.Message, "conflicted copy") {
-			t.Errorf("publication is %+v, want paused by the conflicted copy", publication)
-		}
-		if !stateOf(t, rootFile).same(published) || !stateOf(t, conflicted).same(conflictedState) {
-			t.Errorf("the refused publication changed a database in the folder")
-		}
-		preview, err := newTestDevice(t).launch().Inspect(root)
-		if err != nil || !preview.Database.Conflicted {
-			t.Errorf("the preview does not report the conflicted copy: %+v (%v)", preview.Database, err)
-		}
-
-		resolved, err := application.ResolvePublication(application.mutation(), "keepLocal")
-		if err != nil || resolved.Publication.State != PublicationCurrent {
-			t.Fatalf("keeping the local version gave %+v (%v)", resolved.Publication, err)
-		}
-		if exists(conflicted) {
-			t.Errorf("the conflicted copy is still in the folder after the choice")
-		}
-		shelved := backupsNamed(t, application.current(), "conflicted-copy-")
-		if len(shelved) != 1 || fileDigest(t, shelved[0]) != conflictedState.digest {
-			t.Errorf("the conflicted copy was shelved as %q, want its exact bytes kept", shelved)
-		}
-		assertOnlyEntity(t, "the database in the folder", openCopy(t, rootFile), localEntity, otherEntity)
-		if len(backupsNamed(t, application.current(), "folder-version-")) != 1 {
-			t.Errorf("the version that was in the folder was not kept")
-		}
-	})
-
-	t.Run("divergence found at startup pauses publication", func(t *testing.T) {
-		diverged := newDivergedDossier(t)
-		// Quitting tries to flush, finds the other version and leaves it.
-		diverged.application.RequestPublish(true)
-		diverged.application.Shutdown()
-		diverged.assertFolderKeepsOtherVersion(t, "quitting")
-
-		relaunched := diverged.device.launch()
-		state, err := relaunched.Open(diverged.root)
-		if err != nil {
-			t.Fatalf("reopening: %v", err)
-		}
-		if state.Mode != string(session.ModeReadWrite) || state.Publication.State != PublicationPaused || state.Publication.Message == "" {
-			t.Errorf("state is %+v, want the dossier open with publication paused", state)
-		}
-		assertOnlyEntity(t, "the working catalog", relaunched.current().Catalog, localEntity, otherEntity)
-		if _, err := relaunched.PublishSnapshot(); !failures.Is(err, failures.KindPublicationPaused) {
-			t.Errorf("publishing gave %v, want paused", err)
-		}
-		diverged.assertFolderKeepsOtherVersion(t, "reopening")
-	})
-}
-
-func TestMissingKnownDatabasePausesPublication(t *testing.T) {
-	t.Run("while the dossier is open", func(t *testing.T) {
-		device := newTestDevice(t)
-		root := newRoot(t)
-		application := device.launch()
-		state := application.setUp(root)
-		rootFile := filepath.Join(root, state.DatabaseName)
-		insertEntity(t, application.current().Catalog, localEntity)
-		if err := os.Remove(rootFile); err != nil {
-			t.Fatalf("removing the published database: %v", err)
-		}
-
-		publication, err := application.PublishSnapshot()
-		assertKind(t, err, failures.KindPublicationPaused)
-		if publication.State != PublicationPaused || !strings.Contains(publication.Message, "missing") {
-			t.Errorf("publication is %+v, want paused because the database is missing", publication)
-		}
-		assertNames(t, "the dossier folder", entryNames(t, root), "inbox", "projects")
-
-		resolved, err := application.ResolvePublication(application.mutation(), "keepLocal")
-		if err != nil || resolved.Publication.State != PublicationCurrent {
-			t.Fatalf("publishing this Mac's copy gave %+v (%v)", resolved.Publication, err)
-		}
-		if entityCount(t, openCopy(t, rootFile), localEntity) != 1 {
-			t.Errorf("the database put back in the folder is not this Mac's copy")
-		}
-	})
-
-	t.Run("found at startup", func(t *testing.T) {
-		device, root, rootFile := publishedDossier(t)
-		if err := os.Remove(rootFile); err != nil {
-			t.Fatalf("removing the published database: %v", err)
-		}
-		relaunched := device.launch()
-		reopened := relaunched.Reopen()
-		if !reopened.Open {
-			if _, err := relaunched.Open(root); failures.Is(err, failures.KindNotFound) {
-				t.Skip("known gap in workspace.Open: a dossier whose database went missing from the folder between launches " +
-					"is treated as a folder that was never set up, although this device still holds its working catalog; " +
-					"the plan asks for publication to pause with the local copy in use")
-			}
-			t.Fatalf("the dossier did not reopen: %+v", reopened)
-		}
-		if reopened.Publication.State != PublicationPaused {
-			t.Errorf("publication is %+v, want paused because the database is missing", reopened.Publication)
-		}
-		if entityCount(t, relaunched.current().Catalog, localEntity) != 1 {
-			t.Errorf("the local working copy was not kept in use")
-		}
-		if exists(rootFile) {
-			t.Errorf("the missing database was put back without a decision")
-		}
-	})
-}
-
-func TestStartupRestoresNewerSnapshotWhenClean(t *testing.T) {
-	device := newTestDevice(t)
-	root := newRoot(t)
-	application := device.launch()
-	state := application.setUp(root)
-	insertEntity(t, application.current().Catalog, localEntity)
-	if _, err := application.PublishSnapshot(); err != nil {
-		t.Fatalf("publishing: %v", err)
-	}
-	application.Shutdown()
-
-	rootFile := filepath.Join(root, state.DatabaseName)
-	arriveInFolder(t, otherWriterSnapshot(t, rootFile, otherEntity), rootFile)
-	arrived := stateOf(t, rootFile)
-
-	relaunched := device.launch()
-	reopened, err := relaunched.Open(root)
-	if err != nil {
-		t.Fatalf("reopening: %v", err)
-	}
-	if reopened.WorkspaceID != state.WorkspaceID || reopened.Mode != string(session.ModeReadWrite) || reopened.Publication.State != PublicationCurrent {
-		t.Errorf("state is %+v, want the dossier open and current", reopened)
-	}
-	const publishedGenerations = 3
-	if reopened.Publication.Generation != publishedGenerations {
-		t.Errorf("the known generation is %d, want %d", reopened.Publication.Generation, publishedGenerations)
-	}
-	catalog := relaunched.current().Catalog
-	if entityCount(t, catalog, otherEntity) != 1 || entityCount(t, catalog, localEntity) != 1 {
-		t.Errorf("the newer snapshot was not taken as the working catalog")
-	}
-	if !stateOf(t, rootFile).same(arrived) {
-		t.Errorf("reopening rewrote the database in the folder")
-	}
-	kept := filepath.Join(relaunched.current().Files.BackupsDirectory(), "before-restore.db")
-	if !exists(kept) {
-		t.Fatalf("the previous working catalog was not kept before the restore")
-	}
-	if entityCount(t, openCopy(t, kept), otherEntity) != 0 {
-		t.Errorf("the kept working catalog is not the one from before the restore")
-	}
-	if _, err := relaunched.PublishSnapshot(); err != nil {
-		t.Errorf("publishing after the restore: %v", err)
-	}
-}
-
-// publishedDossier sets up a dossier with one entity, publishes it and
-// quits, leaving a clean working copy on the device.
 func publishedDossier(t *testing.T) (device *testDevice, root string, rootFile string) {
 	t.Helper()
 	device, root = newTestDevice(t), newRoot(t)
@@ -1729,110 +1322,6 @@ func publishedDossier(t *testing.T) (device *testDevice, root string, rootFile s
 	return device, root, filepath.Join(root, state.DatabaseName)
 }
 
-// damageOnePage blanks one page of a published catalog, as a download that
-// did not finish would leave it: the file still names its dossier but no
-// longer passes its integrity check.
-func damageOnePage(t *testing.T, databaseFile string) {
-	t.Helper()
-	const pageBytes = 4096
-	original, err := os.ReadFile(databaseFile)
-	if err != nil {
-		t.Fatalf("reading the published database: %v", err)
-	}
-	attempt := filepath.Join(t.TempDir(), "damaged.db")
-	for start := len(original) - pageBytes; start >= pageBytes; start -= pageBytes {
-		damaged := append([]byte{}, original...)
-		copy(damaged[start:start+pageBytes], make([]byte, pageBytes))
-		if err := os.WriteFile(attempt, damaged, 0o644); err != nil {
-			t.Fatalf("writing a damaged copy: %v", err)
-		}
-		if _, err := readIdentityFrom(attempt); err != nil {
-			continue
-		}
-		if database.Verify(attempt) == nil {
-			continue
-		}
-		if err := os.WriteFile(databaseFile, damaged, 0o644); err != nil {
-			t.Fatalf("damaging the published database: %v", err)
-		}
-		return
-	}
-	t.Fatal("no page of the catalog could be damaged while keeping its identity readable")
-}
-
-func TestDamagedSnapshotKeepsLocalCopyInUse(t *testing.T) {
-	device, root, rootFile := publishedDossier(t)
-
-	damageOnePage(t, rootFile)
-	damaged := stateOf(t, rootFile)
-
-	relaunched := device.launch()
-	reopened, err := relaunched.Open(root)
-	if err != nil {
-		t.Fatalf("reopening beside a damaged snapshot: %v", err)
-	}
-	if reopened.Mode != string(session.ModeReadWrite) || reopened.Publication.State != PublicationPaused || reopened.Publication.Message == "" {
-		t.Errorf("state is %+v, want the dossier open with publication paused", reopened)
-	}
-	if entityCount(t, relaunched.current().Catalog, localEntity) != 1 {
-		t.Errorf("the local working copy was not kept in use")
-	}
-	if _, err := relaunched.PublishSnapshot(); !failures.Is(err, failures.KindPublicationPaused) {
-		t.Errorf("publishing gave %v, want paused", err)
-	}
-	if !stateOf(t, rootFile).same(damaged) {
-		t.Errorf("the damaged database in the folder was replaced without a decision")
-	}
-
-	// The decision to publish this Mac's copy keeps the damaged file too.
-	resolved, err := relaunched.ResolvePublication(relaunched.mutation(), "keepLocal")
-	if err != nil || resolved.Publication.State != PublicationCurrent {
-		t.Fatalf("keeping the local version gave %+v (%v)", resolved.Publication, err)
-	}
-	kept := backupsNamed(t, relaunched.current(), "folder-version-")
-	if len(kept) != 1 || fileDigest(t, kept[0]) != damaged.digest {
-		t.Errorf("the damaged folder version was kept as %q, want its exact bytes", kept)
-	}
-	if entityCount(t, openCopy(t, rootFile), localEntity) != 1 {
-		t.Errorf("the database in the folder is not this Mac's copy after the choice")
-	}
-}
-
-func TestUnreadableSnapshotIsNeverReplaced(t *testing.T) {
-	device, root, rootFile := publishedDossier(t)
-
-	// Cut short: the header still says Dossier, nothing else can be read.
-	const keptBytes = 1500
-	if err := os.Truncate(rootFile, keptBytes); err != nil {
-		t.Fatalf("truncating the published database: %v", err)
-	}
-	before := snapshotTree(t, root)
-	application := device.launch()
-
-	preview, err := application.Inspect(root)
-	if err != nil || !preview.SetUp || !preview.Database.Owned {
-		t.Errorf("the truncated catalog is described as %+v (%v), want it still recognized", preview.Database, err)
-	}
-	if _, err := application.Open(root); !failures.Is(err, failures.KindUnavailable) {
-		t.Errorf("opening gave %v, want unavailable", err)
-	}
-	if _, err := application.Initialize(SetupRequest{Path: root, ProjectsPath: "projects", InboxPath: "inbox"}); !failures.Is(err, failures.KindConflict) {
-		t.Errorf("setting the folder up again gave %v, want a conflict", err)
-	}
-	if application.holder.Peek() != nil {
-		t.Errorf("a dossier is open on an unreadable catalog")
-	}
-	assertTreeUnchanged(t, root, before)
-
-	// Read-only browsing stays possible.
-	state, err := application.OpenReadOnly(root)
-	if err != nil || state.Mode != string(session.ModeReadOnly) {
-		t.Errorf("opening read-only gave %+v (%v)", state, err)
-	}
-	application.Shutdown()
-	assertTreeUnchanged(t, root, before)
-}
-
 func TestPublishKeepsRollingBackups(t *testing.T) {
 	const extraPublications = 9
 	device := newTestDevice(t)
@@ -1841,7 +1330,7 @@ func TestPublishKeepsRollingBackups(t *testing.T) {
 	state := application.setUp(root)
 	current := application.current()
 	backups := current.Files.BackupsDirectory()
-	rootFile := filepath.Join(root, state.DatabaseName)
+	rootFile := device.catalogFile(state)
 
 	// The last snapshot before a migration is kept apart from the rolling ones.
 	copyTo(t, filepath.Join(backups, backupPrefix+"00000001.db"), filepath.Join(backups, preMigrationBackup))
@@ -1883,8 +1372,8 @@ func TestPublishKeepsRollingBackups(t *testing.T) {
 		}
 	}
 	newest := filepath.Join(backups, rolling[len(rolling)-1])
-	if fileDigest(t, newest) != fileDigest(t, rootFile) {
-		t.Errorf("the newest backup is not the snapshot in the folder")
+	if found, held := entityCount(t, openCopy(t, newest), "Entity I"), entityCount(t, openCopy(t, rootFile), "Entity I"); found != 1 || held != 1 {
+		t.Errorf("the newest backup lacks the latest change")
 	}
 	if !exists(filepath.Join(backups, preMigrationBackup)) {
 		t.Errorf("the pre-migration snapshot was pruned with the rolling backups")
@@ -1923,8 +1412,7 @@ func TestRequestedPublicationIsCoalesced(t *testing.T) {
 	root := newRoot(t)
 	application := device.launch()
 	state := application.setUp(root)
-	rootFile := filepath.Join(root, state.DatabaseName)
-	published := stateOf(t, rootFile)
+	rootFile := device.catalogFile(state)
 	application.events.Reset()
 
 	// A burst of catalog mutations asks for one snapshot, a little later.
@@ -1934,9 +1422,6 @@ func TestRequestedPublicationIsCoalesced(t *testing.T) {
 	}
 	if pending := application.Publication(); pending.State != PublicationPending || pending.Generation != state.Publication.Generation {
 		t.Errorf("publication right after the requests is %+v, want pending on generation %d", pending, state.Publication.Generation)
-	}
-	if !stateOf(t, rootFile).same(published) {
-		t.Errorf("the folder was written before the burst settled")
 	}
 
 	deadline := time.Now().Add(publicationWait)
@@ -1948,7 +1433,7 @@ func TestRequestedPublicationIsCoalesced(t *testing.T) {
 		t.Fatalf("publication after the burst is %+v, want one new generation", settled)
 	}
 	if found := count(t, openCopy(t, rootFile), `SELECT COUNT(*) FROM entities`); found != requests+1 {
-		t.Errorf("the database in the folder holds %d entities, want %d and Personal", found, requests)
+		t.Errorf("the catalog holds %d entities, want %d and Personal", found, requests)
 	}
 	states := []string{}
 	for _, event := range application.events.Named(domain.EventPublicationChanged) {
@@ -1969,7 +1454,7 @@ func TestRestoreBackupKeepsUnusedCatalogRecords(t *testing.T) {
 	root := newRoot(t)
 	application := device.launch()
 	state := application.setUp(root)
-	rootFile := filepath.Join(root, state.DatabaseName)
+	rootFile := device.catalogFile(state)
 	catalog := application.current().Catalog
 	backups := application.current().Files.BackupsDirectory()
 
@@ -2120,7 +1605,7 @@ func indexedFile(t *testing.T, current *session.Session, relativePath string) in
 	if err != nil {
 		t.Fatalf("reading the file row of %s: %v", relativePath, err)
 	}
-	execute(t, current.Local, `INSERT INTO search_documents (rowid, title, headings, body, source_md5, parser_version) VALUES (?, ?, '', ?, ?, '1')`,
+	execute(t, current.Index, `INSERT INTO search_documents (rowid, title, headings, body, source_md5, parser_version) VALUES (?, ?, '', ?, ?, '1')`,
 		identifier, name, "text of "+relativePath, strings.Repeat("a", 32))
 	execute(t, current.Local, `INSERT INTO coverage (path_key, state, updated_at) VALUES (?, 'unavailable', ?)`,
 		current.Key(relativePath), database.FormatTime(time.Now()))
@@ -2256,7 +1741,7 @@ func TestUpdateRulesPurgesNewlyHiddenRows(t *testing.T) {
 		t.Errorf("the folder row of a visible folder was purged")
 	}
 	for _, relativePath := range hidden {
-		if count(t, current.Local, `SELECT COUNT(*) FROM search_documents WHERE rowid = ?`, identifiers[relativePath]) != 0 {
+		if count(t, current.Index, `SELECT COUNT(*) FROM search_documents WHERE rowid = ?`, identifiers[relativePath]) != 0 {
 			t.Errorf("the search text of %s was kept", relativePath)
 		}
 		if count(t, current.Local, `SELECT COUNT(*) FROM coverage WHERE path_key = ?`, current.Key(relativePath)) != 0 {
@@ -2267,11 +1752,11 @@ func TestUpdateRulesPurgesNewlyHiddenRows(t *testing.T) {
 		}
 	}
 	for _, relativePath := range kept {
-		if count(t, current.Local, `SELECT COUNT(*) FROM search_documents WHERE rowid = ?`, identifiers[relativePath]) != 1 {
+		if count(t, current.Index, `SELECT COUNT(*) FROM search_documents WHERE rowid = ?`, identifiers[relativePath]) != 1 {
 			t.Errorf("the search text of %s was purged", relativePath)
 		}
 	}
-	if matched := count(t, current.Local, `SELECT COUNT(*) FROM search_documents WHERE search_documents MATCH 'idea'`); matched != 0 {
+	if matched := count(t, current.Index, `SELECT COUNT(*) FROM search_documents WHERE search_documents MATCH 'idea'`); matched != 0 {
 		t.Errorf("the derived text of a hidden file still matches a search")
 	}
 	if count(t, current.Catalog, `SELECT COUNT(*) FROM projects WHERE id = ?`, projectID) != 1 {
@@ -2281,7 +1766,7 @@ func TestUpdateRulesPurgesNewlyHiddenRows(t *testing.T) {
 	// Nothing is deleted on disk; only the published database changes later.
 	afterDisk := snapshotTree(t, root)
 	for path, was := range beforeDisk {
-		if path == preferredDatabaseName {
+		if path == preferredIndexName || path == "." {
 			continue
 		}
 		if now, stillThere := afterDisk[path]; !stillThere || !now.same(was) {
@@ -2334,7 +1819,7 @@ func TestUpdateRulesPurgesNewlyHiddenRows(t *testing.T) {
 			t.Errorf("the saved rule is not in force after a restart")
 		}
 		publishedPatterns := []string{}
-		preferences.JSON(preferences.NewCatalogStore(openCopy(t, filepath.Join(root, preferredDatabaseName))), session.SettingIgnorePatterns, &publishedPatterns)
+		preferences.JSON(preferences.NewCatalogStore(openCopy(t, relaunched.current().Files.CatalogFile())), session.SettingIgnorePatterns, &publishedPatterns)
 		if !reflect.DeepEqual(publishedPatterns, append(visibility.DefaultPatterns(), "drafts")) {
 			t.Errorf("the database in the folder holds patterns %q", publishedPatterns)
 		}
@@ -2454,7 +1939,7 @@ func TestUpdatePathsNeverMovesFolders(t *testing.T) {
 			t.Errorf("%s was moved or removed by a mapping change", path)
 			continue
 		}
-		if path != "intake" && path != preferredDatabaseName && !now.same(was) {
+		if path != "intake" && path != preferredIndexName && path != "." && !now.same(was) {
 			t.Errorf("%s was changed by a mapping change", path)
 		}
 	}
@@ -2544,7 +2029,7 @@ func TestA19SwitchKeepsPreferencesScoped(t *testing.T) {
 		t.Errorf("the rules of the first dossier leaked into the second")
 	}
 	// The flush on switch put the first dossier's settings in its folder.
-	firstPublished := preferences.NewCatalogStore(openCopy(t, filepath.Join(firstRoot, first.DatabaseName)))
+	firstPublished := preferences.NewCatalogStore(openCopy(t, device.catalogFile(first)))
 	publishedPatterns := []string{}
 	preferences.JSON(firstPublished, session.SettingIgnorePatterns, &publishedPatterns)
 	if !reflect.DeepEqual(publishedPatterns, append(visibility.DefaultPatterns(), "first-only")) {
@@ -2655,7 +2140,7 @@ func TestCloseReturnsToTheChooser(t *testing.T) {
 	device := newTestDevice(t)
 	root := newRoot(t)
 	application := device.launch()
-	application.setUp(root)
+	state := application.setUp(root)
 	insertEntity(t, application.current().Catalog, localEntity)
 	application.RequestPublish(true)
 	application.events.Reset()
@@ -2671,9 +2156,9 @@ func TestCloseReturnsToTheChooser(t *testing.T) {
 	if len(changes) != 1 || changes[0].Payload.(domain.WorkspaceChangedEvent).Open {
 		t.Errorf("workspace events are %+v, want one that closes", changes)
 	}
-	// Pending changes were flushed into the folder on the way out.
-	if entityCount(t, openCopy(t, filepath.Join(root, preferredDatabaseName)), localEntity) != 1 {
-		t.Errorf("closing did not publish the pending change")
+	// Pending changes were saved on the way out.
+	if entityCount(t, openCopy(t, device.catalogFile(state)), localEntity) != 1 {
+		t.Errorf("closing did not save the pending change")
 	}
 	if _, err := application.PublishSnapshot(); !failures.Is(err, failures.KindNoDossier) {
 		t.Errorf("publishing without a dossier gave %v", err)
@@ -2785,7 +2270,7 @@ func TestMissingRootIsReportedNotReplaced(t *testing.T) {
 		}
 		assertNames(t, "the unmounted dossier", entryNames(t, away), "inbox", state.DatabaseName, "projects")
 
-		// The change was kept locally and is published once the mount is back.
+		// The change was saved on this Mac and is there once the mount is back.
 		if err := os.Rename(away, root); err != nil {
 			t.Fatalf("mounting again: %v", err)
 		}
@@ -2794,8 +2279,8 @@ func TestMissingRootIsReportedNotReplaced(t *testing.T) {
 		if err != nil {
 			t.Fatalf("reopening: %v", err)
 		}
-		if reopened.Publication.State != PublicationPending || reopened.Publication.Message != pendingMessage {
-			t.Errorf("publication is %+v, want the pending notice", reopened.Publication)
+		if reopened.Publication.State != PublicationCurrent {
+			t.Errorf("publication is %+v, want current", reopened.Publication)
 		}
 		if entityCount(t, relaunched.current().Catalog, localEntity) != 1 {
 			t.Errorf("the local change was lost while the folder was away")
@@ -2803,8 +2288,96 @@ func TestMissingRootIsReportedNotReplaced(t *testing.T) {
 		if published, err := relaunched.PublishSnapshot(); err != nil || published.State != PublicationCurrent {
 			t.Errorf("publishing after the mount came back gave %+v (%v)", published, err)
 		}
-		if entityCount(t, openCopy(t, filepath.Join(root, state.DatabaseName)), localEntity) != 1 {
-			t.Errorf("the pending change did not reach the folder")
+		if entityCount(t, openCopy(t, device.catalogFile(state)), localEntity) != 1 {
+			t.Errorf("the change did not reach the catalog")
 		}
 	})
+}
+
+func TestForeignIndexIsNeverTouched(t *testing.T) {
+	device := newTestDevice(t)
+	root := newRoot(t)
+	foreign := filepath.Join(root, preferredIndexName)
+	writeForeignDatabase(t, foreign)
+	before := stateOf(t, foreign)
+	application := device.launch()
+	state := application.setUp(root)
+	application.Shutdown()
+	if state.DatabaseName != fallbackIndexName || !stateOf(t, foreign).same(before) {
+		t.Errorf("index %q beside the foreign database, which is now %+v", state.DatabaseName, stateOf(t, foreign))
+	}
+	reopened, err := device.launch().Open(root)
+	if err != nil || reopened.WorkspaceID != state.WorkspaceID || reopened.DatabaseName != fallbackIndexName {
+		t.Errorf("reopening gave %+v (%v)", reopened, err)
+	}
+}
+
+func TestDeletedOrDamagedIndexIsRecreated(t *testing.T) {
+	device, root, rootFile := publishedDossier(t)
+	damage := map[string]func() error{
+		"deleted": func() error { return os.Remove(rootFile) },
+		"damaged": func() error {
+			header, err := os.ReadFile(rootFile)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(rootFile, header[:1500], 0o600)
+		},
+	}
+	for name, harm := range damage {
+		if err := harm(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		application := device.launch()
+		if _, err := application.Open(root); err != nil {
+			t.Fatalf("%s: reopening: %v", name, err)
+		}
+		if entityCount(t, application.current().Catalog, localEntity) != 1 {
+			t.Errorf("%s: the catalog did not survive", name)
+		}
+		if header, err := database.ProbeHeader(rootFile); err != nil || !header.IsIndex() {
+			t.Errorf("%s: the index was not recreated: %+v %v", name, header, err)
+		}
+		application.Shutdown()
+	}
+}
+
+func TestCatalogInTheFolderMovesToThisMac(t *testing.T) {
+	for _, name := range []string{legacyCatalogName, preferredIndexName} {
+		device, root, rootFile := publishedDossier(t)
+		application := device.launch()
+		if _, err := application.Open(root); err != nil {
+			t.Fatalf("opening: %v", err)
+		}
+		files := application.current().Files
+		application.Shutdown()
+
+		// What an earlier version left: the catalog itself in the folder.
+		if err := os.Remove(rootFile); err != nil {
+			t.Fatalf("removing the index: %v", err)
+		}
+		legacy := filepath.Join(root, name)
+		if err := os.Rename(files.CatalogFile(), legacy); err != nil {
+			t.Fatalf("placing the folder catalog: %v", err)
+		}
+
+		relaunched := device.launch()
+		state, err := relaunched.Open(root)
+		if err != nil {
+			t.Fatalf("%s: reopening: %v", name, err)
+		}
+		if state.DatabaseName != preferredIndexName || entityCount(t, relaunched.current().Catalog, localEntity) != 1 {
+			t.Errorf("%s: the catalog did not move: %+v", name, state)
+		}
+		if header, err := database.ProbeHeader(filepath.Join(root, preferredIndexName)); err != nil || !header.IsIndex() {
+			t.Errorf("%s: no content index took its place: %+v %v", name, header, err)
+		}
+		if name == legacyCatalogName && exists(legacy) {
+			t.Errorf("the catalog is still in the folder")
+		}
+		if !exists(filepath.Join(files.BackupsDirectory(), beforeSplitBackup)) {
+			t.Errorf("%s: the folder catalog was not backed up", name)
+		}
+		relaunched.Shutdown()
+	}
 }

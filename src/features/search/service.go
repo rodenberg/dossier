@@ -227,7 +227,7 @@ func (service *Service) Search(request Request) (Response, error) {
 	rules := current.Rules()
 	var kept []*candidate
 	for _, found := range candidates {
-		if found.path == "" || !rules.Eligible(found.path, false) {
+		if found.path == "" || !rules.Indexed(found.path, false) {
 			continue
 		}
 		if !matches(current, request.Filters, found, scope, fileTags[found.identifier]) {
@@ -283,7 +283,7 @@ func (service *Service) Search(request Request) (Response, error) {
 		}
 		// A PDF and its note are one result with both open actions.
 		if partner, paired := pairs[found.identifier]; paired {
-			if other, loaded := service.partner(current, partner, byID); loaded != nil && rules.Eligible(loaded.path, false) {
+			if other, loaded := service.partner(current, partner, byID); loaded != nil && rules.Indexed(loaded.path, false) {
 
 				result.Companion = &Companion{Path: loaded.path, Name: loaded.name, Type: filetypes.Detect(loaded.name, false)}
 				if result.Excerpt == "" && other {
@@ -299,7 +299,7 @@ func (service *Service) Search(request Request) (Response, error) {
 // The text index and catalog may both predate an external save. Verify
 // only excerpts that will actually be displayed, without hydrating files.
 func currentExcerpt(current *session.Session, found *candidate, query string) string {
-	if found.sourceMD5 == "" || found.sourceMD5 != found.md5 || !current.Rules().Eligible(found.path, false) {
+	if found.sourceMD5 == "" || found.sourceMD5 != found.md5 || !current.Rules().Indexed(found.path, false) {
 		return ""
 	}
 	absolute, information, err := current.Locate(found.path)
@@ -311,7 +311,7 @@ func currentExcerpt(current *session.Session, found *candidate, query string) st
 		return ""
 	}
 	var snippet string
-	err = current.Local.QueryRow(`SELECT snippet(search_documents, 2, ?, ?, '…', ?)
+	err = current.Index.QueryRow(`SELECT snippet(search_documents, 2, ?, ?, '…', ?)
 		FROM search_documents WHERE rowid = ? AND source_md5 = ? AND search_documents MATCH ?`, markOpen, markClose, snippetTokens, found.identifier, digest, matchExpression(query)).Scan(&snippet)
 	if err != nil {
 		return ""
@@ -392,7 +392,7 @@ func textCandidates(current *session.Session, query string, candidates map[int64
 	if expression == "" {
 		return
 	}
-	rows, err := current.Local.Query(`SELECT rowid, bm25(search_documents, 10.0, 4.0, 1.0), source_md5
+	rows, err := current.Index.Query(`SELECT rowid, bm25(search_documents, 10.0, 4.0, 1.0), source_md5
 		FROM search_documents WHERE search_documents MATCH ?`, expression)
 	if err != nil {
 		return
@@ -488,13 +488,26 @@ type projectScope struct {
 // scope is what the filters need to know about projects.
 type scope struct {
 	projects map[string]projectScope
+	// parents maps an entity to the one it belongs to.
+	parents map[string]string
 	// extra are the projects a file references besides the one that owns
 	// its folder, such as a meeting routed to the central folder.
 	extra map[int64][]string
 }
 
 func loadScope(current *session.Session) (scope, error) {
-	loaded := scope{projects: map[string]projectScope{}, extra: map[int64][]string{}}
+	loaded := scope{projects: map[string]projectScope{}, parents: map[string]string{}, extra: map[int64][]string{}}
+	parentRows, err := current.Catalog.Query(`SELECT id, parent_id FROM entities WHERE parent_id IS NOT NULL`)
+	if err != nil {
+		return loaded, err
+	}
+	for parentRows.Next() {
+		var entity, parent string
+		if err := parentRows.Scan(&entity, &parent); err == nil {
+			loaded.parents[entity] = parent
+		}
+	}
+	parentRows.Close()
 	rows, err := current.Catalog.Query(`SELECT p.id, p.display_name, COALESCE(p.color, c.color, '` + domain.DefaultProjectColor + `'),
 		COALESCE(p.entity_id, ''), p.personal FROM projects p LEFT JOIN entities c ON c.id = p.entity_id`)
 	if err != nil {
@@ -594,8 +607,15 @@ func matches(current *session.Session, filters Filters, found *candidate, loaded
 	if len(filters.Projects) > 0 && !anyOf(projectIDs, func(identifier string) bool { return contains(filters.Projects, identifier) }) {
 		return false
 	}
+	// An entity stands for the entities inside it too.
 	if len(filters.Entities) > 0 && !anyOf(projectIDs, func(identifier string) bool {
-		return contains(filters.Entities, loaded.projects[identifier].entityID)
+		for entity, depth := loaded.projects[identifier].entityID, 0; entity != "" && depth < len(loaded.parents)+1; depth++ {
+			if contains(filters.Entities, entity) {
+				return true
+			}
+			entity = loaded.parents[entity]
+		}
+		return false
 	}) {
 		return false
 	}

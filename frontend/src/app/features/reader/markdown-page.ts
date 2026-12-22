@@ -52,7 +52,7 @@ const STATUS_LABELS: Record<string, string> = {
           }
           @for (tag of context.project.tags; track tag.id) {
             <span class="chip tag" [style.--tag]="tag.color"
-              ><app-icon name="tag" [size]="13" /> {{ tag.label }}</span
+              ><app-icon name="tag" [size]="13" /> &#64;{{ tag.label }}</span
             >
           }
           @if (context.project.ticket) {

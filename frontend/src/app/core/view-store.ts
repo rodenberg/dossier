@@ -10,7 +10,7 @@ import { WorkspaceStore } from './workspace-store';
 
 /** What the reader pane shows. */
 export interface Target {
-  kind: 'folder' | 'file' | 'review' | 'inbox';
+  kind: 'folder' | 'file' | 'review' | 'inbox' | 'journal' | 'todo';
   path: string;
   /** A heading to scroll to once the page shows. */
   anchor?: string;
@@ -18,7 +18,7 @@ export interface Target {
 
 /** A screen of its own, not a page of the folder tree. */
 export function isScreen(target: Target): boolean {
-  return target.kind === 'review' || target.kind === 'inbox';
+  return ['review', 'inbox', 'journal', 'todo'].includes(target.kind);
 }
 
 interface HistoryEntry {
@@ -117,6 +117,15 @@ export class ViewStore {
 
   openInbox(record = true): void {
     void this.show({ kind: 'inbox', path: '' }, record);
+  }
+
+  /** The journal of a date as yyyy-mm-dd; today without one. */
+  openJournal(date = '', record = true): void {
+    void this.show({ kind: 'journal', path: date }, record);
+  }
+
+  openTodo(record = true): void {
+    void this.show({ kind: 'todo', path: '' }, record);
   }
 
   openReview(record = true): void {

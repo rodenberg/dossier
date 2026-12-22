@@ -335,7 +335,7 @@ type searchDocument struct {
 func (fixture *scanFixture) document(identifier int64) (searchDocument, bool) {
 	fixture.t.Helper()
 	var document searchDocument
-	err := fixture.dossier.Session.Local.QueryRow(`SELECT title, headings, body, source_md5 FROM search_documents WHERE rowid = ?`,
+	err := fixture.dossier.Session.Index.QueryRow(`SELECT title, headings, body, source_md5 FROM search_documents WHERE rowid = ?`,
 		identifier).Scan(&document.title, &document.headings, &document.body, &document.sourceMD5)
 	if err == sql.ErrNoRows {
 		return document, false
@@ -359,7 +359,7 @@ func (fixture *scanFixture) documentOf(relativePath string) searchDocument {
 // matches returns the paths whose derived text matches a full-text query.
 func (fixture *scanFixture) matches(query string) []string {
 	fixture.t.Helper()
-	rows, err := fixture.dossier.Session.Local.Query(`SELECT rowid FROM search_documents WHERE search_documents MATCH ?`, query)
+	rows, err := fixture.dossier.Session.Index.Query(`SELECT rowid FROM search_documents WHERE search_documents MATCH ?`, query)
 	if err != nil {
 		fixture.t.Fatalf("searching %q: %v", query, err)
 	}

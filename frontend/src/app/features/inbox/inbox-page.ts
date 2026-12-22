@@ -13,9 +13,10 @@ type Tab = 'now' | 'history' | 'rules';
   template: `
     <header>
       <h1>Inbox</h1>
+      <p>Meetings and activity digests dropped into “∞/inbox” are filed in the journal.</p>
       <p>
         @if (inbox.contents()?.folder) {
-          Files dropped into “{{ inbox.contents()?.folder }}” are picked up here.
+          Other files dropped into “{{ inbox.contents()?.folder }}” are picked up here.
         } @else {
           No inbox folder is set. Choose one in Settings, under General.
         }
@@ -63,7 +64,7 @@ type Tab = 'now' | 'history' | 'rules';
       font-size: var(--text-xl);
     }
     p {
-      margin: 4px 0 12px;
+      margin: 4px 0 8px;
       color: var(--color-secondary);
     }
     nav {

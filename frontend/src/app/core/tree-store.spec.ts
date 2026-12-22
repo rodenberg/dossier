@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { vi } from 'vitest';
+import { CatalogStore } from './catalog-store';
 import { TreeStore } from './tree-store';
 import { WorkspaceStore } from './workspace-store';
 
@@ -15,13 +16,52 @@ vi.mock('@wailsio/runtime', () => ({
 
 describe('TreeStore', () => {
   const sequence = signal(1);
+  let entities: unknown[] = [];
   beforeEach(() => {
     sequence.set(1);
+    entities = [];
     list.mockReset();
     layout.mockReset().mockResolvedValue({ sidebarWidth: 250, expanded: [] });
     TestBed.configureTestingModule({
-      providers: [{ provide: WorkspaceStore, useValue: { sequence, open: () => true } }],
+      providers: [
+        {
+          provide: WorkspaceStore,
+          useValue: {
+            sequence,
+            open: () => true,
+            state: () => ({ paths: { projects: 'Projects' } }),
+          },
+        },
+        {
+          provide: CatalogStore,
+          useValue: {
+            reload: () => Promise.resolve(),
+            entities: () => entities,
+            projects: () => [],
+          },
+        },
+      ],
     });
+  });
+
+  it('groups the projects folder even when the setting differs in case', async () => {
+    entities = [{ id: 'acme', parentId: '', name: 'Acme' }];
+    const tree = TestBed.inject(TreeStore);
+    list.mockImplementation((folder: string) =>
+      Promise.resolve({
+        sequence: 1,
+        total: 1,
+        entries: [{ path: folder ? 'projects/notes.md' : 'projects', folder: !folder }],
+      }),
+    );
+    await tree.start();
+    await tree.expand('projects');
+    expect(tree.rows().map((row) => row.group?.name ?? row.entry.path)).toEqual([
+      'projects',
+      'Acme',
+      'unknown',
+      'projects/notes.md',
+    ]);
   });
 
   it('loads a branch beyond the first 2000 items', async () => {

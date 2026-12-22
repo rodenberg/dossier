@@ -78,6 +78,11 @@ export interface Entry {
     "inbox": boolean;
 
     /**
+     * Sandbox marks the sandbox folder at the root.
+     */
+    "sandbox": boolean;
+
+    /**
      * OnlineOnly tells the file is a cloud placeholder.
      */
     "onlineOnly": boolean;

@@ -54,6 +54,11 @@ export const ScanProgress = "scan:progress";
 export const SettingsChanged = "settings:changed";
 
 /**
+ * Name of the custom event "todos:changed".
+ */
+export const TodosChanged = "todos:changed";
+
+/**
  * Name of the custom event "tree:changed".
  */
 export const TreeChanged = "tree:changed";
