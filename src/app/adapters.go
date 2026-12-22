@@ -63,7 +63,8 @@ func (featureServices *services) automationChanged(current *session.Session, key
 type scanProgress struct{ service *indexing.Service }
 
 func (adapter scanProgress) Scanning() bool {
-	return adapter.service.Status().State == indexing.StateScanning
+	status := adapter.service.Status()
+	return status.State == indexing.StateScanning || status.Partial || status.State == indexing.StatePaused
 }
 
 // backlog counts the existing work of the automation switches.

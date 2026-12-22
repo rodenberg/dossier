@@ -1,6 +1,7 @@
 package search
 
 import (
+	"fmt"
 	"reflect"
 	"sort"
 	"strings"
@@ -718,5 +719,23 @@ func TestExternalSaveBeforeWatcherSuppressesExcerpt(t *testing.T) {
 	result := resultAt(t, dossier.search(Request{Query: "earnings"}), name)
 	if result.Excerpt != "" {
 		t.Fatal("stale text was displayed")
+	}
+}
+
+func TestSearchFiltersBeforeLimiting(t *testing.T) {
+	dossier := newFixture(t)
+	for index := 0; index < 405; index++ {
+		dossier.note(fmt.Sprintf("other/Report%d.md", index), "Report draft", "Finance")
+	}
+	dossier.note("chosen/Report.md", "Report", "Finance")
+	for _, query := range []string{"Report", "Finance"} {
+		response := dossier.search(Request{Query: query, Filters: Filters{Folder: "chosen"}, Limit: 1})
+		if response.Total != 1 || response.Results[0].Path != "chosen/Report.md" {
+			t.Fatalf("missing filtered result for %q: %+v", query, response)
+		}
+	}
+	response := dossier.search(Request{Query: "Report", Limit: 1})
+	if response.Total != 406 || response.Results[0].Path != "chosen/Report.md" {
+		t.Fatalf("missing exact match: %+v", response)
 	}
 }

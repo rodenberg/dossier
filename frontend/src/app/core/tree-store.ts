@@ -83,7 +83,10 @@ export class TreeStore {
   /** Loads the tree of the dossier that just opened, with its saved layout. */
   async start(): Promise<void> {
     const sequence = this.workspace.sequence();
+    clearTimeout(this.saveTimer);
     this.loadedSequence = sequence;
+    this.expanded.set(new Set());
+    this.loading.set(false);
     this.children.set(new Map());
     this.selection.set(undefined);
     this.focusedPath.set('');
@@ -92,6 +95,7 @@ export class TreeStore {
       return;
     }
     const layout = await Settings.Layout();
+    if (this.workspace.sequence() !== sequence) return;
     this.sidebarWidth.set(layout.sidebarWidth);
     this.expanded.set(new Set(layout.expanded ?? []));
     this.loading.set(true);
@@ -106,7 +110,7 @@ export class TreeStore {
         await this.load(folder).catch(() => this.forget(folder));
       }
     } finally {
-      this.loading.set(false);
+      if (this.workspace.sequence() === sequence) this.loading.set(false);
     }
   }
 
@@ -131,12 +135,17 @@ export class TreeStore {
 
   private async load(folder: string): Promise<void> {
     const sequence = this.workspace.sequence();
-    const listing = await Navigation.ListChildren(folder, 0, PAGE_SIZE);
-    // A listing of a previous dossier is dropped.
-    if (this.workspace.sequence() !== sequence || listing.sequence !== sequence) {
-      return;
+    const entries = new Map<string, Entry>();
+    let offset = 0;
+    while (true) {
+      const listing = await Navigation.ListChildren(folder, offset, PAGE_SIZE);
+      if (this.workspace.sequence() !== sequence || listing.sequence !== sequence) return;
+      const page = listing.entries ?? [];
+      for (const entry of page) entries.set(entry.path, entry);
+      offset += page.length;
+      if (!page.length || offset >= listing.total) break;
     }
-    this.children.update((children) => new Map(children).set(folder, listing.entries ?? []));
+    this.children.update((children) => new Map(children).set(folder, [...entries.values()]));
   }
 
   private forget(folder: string): void {
@@ -166,7 +175,9 @@ export class TreeStore {
       return;
     }
     if (!this.isLoaded(folder)) {
+      const sequence = this.workspace.sequence();
       await this.load(folder);
+      if (sequence !== this.workspace.sequence()) return;
     }
     this.expanded.update((expanded) => new Set(expanded).add(folder));
     this.scheduleSave();
@@ -194,9 +205,17 @@ export class TreeStore {
     this.scheduleSave();
   }
 
+  /** History may include a collapsed parent of the current note. */
+  restoreExpansion(paths: string[]): void {
+    this.expanded.set(new Set(paths.filter((path) => this.isLoaded(path))));
+    this.scheduleSave();
+  }
+
   /** Opens every ancestor of a path so its row shows. */
   async reveal(path: string): Promise<void> {
+    const sequence = this.workspace.sequence();
     for (const folder of ancestors(path)) {
+      if (this.workspace.sequence() !== sequence) return;
       await this.expand(folder).catch(() => undefined);
     }
   }
@@ -241,8 +260,9 @@ export class TreeStore {
 
   private scheduleSave(): void {
     clearTimeout(this.saveTimer);
+    const sequence = this.workspace.sequence();
     this.saveTimer = setTimeout(() => {
-      if (!this.workspace.open()) {
+      if (!this.workspace.open() || sequence !== this.workspace.sequence()) {
         return;
       }
       void Settings.SaveLayout({

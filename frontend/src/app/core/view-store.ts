@@ -19,6 +19,7 @@ export interface Target {
 interface HistoryEntry {
   target: Target;
   scroll: number;
+  expanded: string[];
 }
 
 /**
@@ -84,6 +85,9 @@ export class ViewStore {
   /** Clears everything of the previous dossier from memory. */
   reset(): void {
     this.history = [];
+    this.currentScroll = 0;
+    this.restoreScroll.set(0);
+    this.loading.set(false);
     this.index = -1;
     this.position.set(0);
     this.historyLength.set(0);
@@ -150,30 +154,39 @@ export class ViewStore {
   }
 
   private async travel(position: number): Promise<void> {
-    if (!(await this.mayLeave(this.history[position].target))) {
+    const destination = this.history[position];
+    if (
+      !destination ||
+      !(await this.mayLeave(destination.target)) ||
+      destination !== this.history[position]
+    ) {
       return;
     }
     if (this.index >= 0) {
       this.history[this.index].scroll = this.currentScroll;
+      this.history[this.index].expanded = [...this.tree.expanded()];
     }
     this.index = position;
     this.position.set(position);
     const entry = this.history[position];
+    this.tree.restoreExpansion(entry.expanded);
     await this.show(entry.target, false, entry.scroll, true);
   }
 
   private async show(target: Target, record: boolean, scroll = 0, guarded = false): Promise<void> {
-    if (!guarded && !(await this.mayLeave(target))) {
+    const sequence = this.workspace.sequence();
+    if (!guarded && (!(await this.mayLeave(target)) || this.workspace.sequence() !== sequence)) {
       return;
     }
     if (record) {
       if (this.index >= 0) {
         this.history[this.index].scroll = this.currentScroll;
+        this.history[this.index].expanded = [...this.tree.expanded()];
       }
       const current = this.history[this.index]?.target;
       if (!current || current.kind !== target.kind || current.path !== target.path) {
         this.history = this.history.slice(0, this.index + 1);
-        this.history.push({ target, scroll: 0 });
+        this.history.push({ target, scroll: 0, expanded: [...this.tree.expanded()] });
         this.index = this.history.length - 1;
         this.position.set(this.index);
         this.historyLength.set(this.history.length);
@@ -193,7 +206,10 @@ export class ViewStore {
     try {
       if (target.kind === 'folder') {
         this.tree.select(target.path, true);
-        void this.tree.reveal(target.path).then(() => this.tree.expand(target.path));
+        if (!guarded)
+          void this.tree.reveal(target.path).then(() => {
+            if (request === this.request) this.tree.expand(target.path).catch(() => undefined);
+          });
         const landing = await Navigation.ResolveLanding(target.path);
         if (request !== this.request) {
           return;
@@ -210,7 +226,7 @@ export class ViewStore {
         }
       } else {
         this.tree.select(target.path, false);
-        void this.tree.reveal(target.path);
+        if (!guarded) void this.tree.reveal(target.path);
         const preview = await Navigation.ReadPreview(target.path);
         if (request !== this.request) {
           return;

@@ -24,9 +24,9 @@ type Progress interface {
 }
 
 const (
-	defaultLimit    = 40
-	maximumLimit    = 200
-	candidateLimit  = 400
+	defaultLimit = 40
+	maximumLimit = 200
+
 	snippetTokens   = 14
 	markOpen        = "\x01"
 	markClose       = "\x02"
@@ -182,8 +182,8 @@ type candidate struct {
 	projectID  string
 	rank       int
 	score      float64
-	excerpt    string
-	sourceMD5  string
+
+	sourceMD5 string
 }
 
 // Search runs a query with its filters. An empty query lists the files the
@@ -240,7 +240,7 @@ func (service *Service) Search(request Request) (Response, error) {
 	}
 	sort.Slice(kept, func(first, second int) bool {
 		left, right := kept[first], kept[second]
-		if needle == "" {
+		if needle == "" && left.mtime != right.mtime {
 			return left.mtime > right.mtime
 		}
 		if left.rank != right.rank {
@@ -262,6 +262,13 @@ func (service *Service) Search(request Request) (Response, error) {
 			continue
 		}
 		used[found.identifier] = true
+		response.Total++
+		if partner, paired := pairs[found.identifier]; paired {
+			used[partner] = true
+		}
+		if len(response.Results) >= limit {
+			continue
+		}
 		result := Result{
 			Path: found.path, Name: found.name, Title: found.title, ParentPath: pathkeys.Parent(found.path),
 			Type: filetypes.Detect(found.name, false),
@@ -270,42 +277,46 @@ func (service *Service) Search(request Request) (Response, error) {
 			result.Title = found.name
 		}
 		// A snippet is shown only for the bytes it was extracted from.
-		if len(response.Results) < limit && currentExcerpt(current, found) {
-			result.Excerpt = found.excerpt
-		}
+		result.Excerpt = currentExcerpt(current, found, request.Query)
 		if project, known := scope.projects[found.projectID]; known {
 			result.ProjectName, result.ProjectColor = project.name, project.color
 		}
 		// A PDF and its note are one result with both open actions.
 		if partner, paired := pairs[found.identifier]; paired {
 			if other, loaded := service.partner(current, partner, byID); loaded != nil && rules.Eligible(loaded.path, false) {
-				used[partner] = true
+
 				result.Companion = &Companion{Path: loaded.path, Name: loaded.name, Type: filetypes.Detect(loaded.name, false)}
-				if result.Excerpt == "" && other && len(response.Results) < limit && currentExcerpt(current, loaded) {
-					result.Excerpt = loaded.excerpt
+				if result.Excerpt == "" && other {
+					result.Excerpt = currentExcerpt(current, loaded, request.Query)
 				}
 			}
 		}
-		response.Total++
-		if len(response.Results) < limit {
-			response.Results = append(response.Results, result)
-		}
+		response.Results = append(response.Results, result)
 	}
 	return response, nil
 }
 
 // The text index and catalog may both predate an external save. Verify
 // only excerpts that will actually be displayed, without hydrating files.
-func currentExcerpt(current *session.Session, found *candidate) bool {
-	if found.excerpt == "" || found.sourceMD5 != found.md5 || !current.Rules().Eligible(found.path, false) {
-		return false
+func currentExcerpt(current *session.Session, found *candidate, query string) string {
+	if found.sourceMD5 == "" || found.sourceMD5 != found.md5 || !current.Rules().Eligible(found.path, false) {
+		return ""
 	}
 	absolute, information, err := current.Locate(found.path)
 	if err != nil || !information.Mode().IsRegular() || atomicfile.Dataless(information) {
-		return false
+		return ""
 	}
 	digest, err := atomicfile.MD5File(absolute)
-	return err == nil && digest == found.md5
+	if err != nil || digest != found.md5 {
+		return ""
+	}
+	var snippet string
+	err = current.Local.QueryRow(`SELECT snippet(search_documents, 2, ?, ?, '…', ?)
+		FROM search_documents WHERE rowid = ? AND source_md5 = ? AND search_documents MATCH ?`, markOpen, markClose, snippetTokens, found.identifier, digest, matchExpression(query)).Scan(&snippet)
+	if err != nil {
+		return ""
+	}
+	return safeExcerpt(snippet)
 }
 
 // partner returns the other half of a pair: from the matches when it
@@ -337,9 +348,9 @@ func nameRank(needle string, found *candidate) int {
 	return rankText
 }
 
-// recentCandidates lists the most recently changed files.
+// recentCandidates includes all files so filters run before the recency limit.
 func recentCandidates(current *session.Session, candidates map[int64]*candidate) error {
-	rows, err := current.Catalog.Query(`SELECT id FROM files ORDER BY mtime_ns DESC LIMIT ?`, candidateLimit*5)
+	rows, err := current.Catalog.Query(`SELECT id FROM files`)
 	if err != nil {
 		return err
 	}
@@ -359,7 +370,7 @@ func recentCandidates(current *session.Session, candidates map[int64]*candidate)
 func nameCandidates(current *session.Session, needle string, candidates map[int64]*candidate) error {
 	pattern := "%" + escapeLike(needle) + "%"
 	rows, err := current.Catalog.Query(`SELECT id FROM files WHERE name_key LIKE ?1 ESCAPE '\' OR path_key LIKE ?1 ESCAPE '\'
-		OR lower(title) LIKE ?1 ESCAPE '\' LIMIT ?2`, pattern, candidateLimit)
+		OR lower(title) LIKE ?1 ESCAPE '\' `, pattern)
 	if err != nil {
 		return err
 	}
@@ -374,25 +385,24 @@ func nameCandidates(current *session.Session, needle string, candidates map[int6
 	return rows.Err()
 }
 
-// textCandidates adds full-text matches with one excerpt each. A query the
+// textCandidates scores full-text matches before filtering and limiting. A query the
 // text index cannot parse simply adds nothing.
 func textCandidates(current *session.Session, query string, candidates map[int64]*candidate) {
 	expression := matchExpression(query)
 	if expression == "" {
 		return
 	}
-	rows, err := current.Local.Query(`SELECT rowid, snippet(search_documents, 2, ?, ?, '…', ?), bm25(search_documents, 10.0, 4.0, 1.0),
-		source_md5 FROM search_documents WHERE search_documents MATCH ? ORDER BY rank LIMIT ?`,
-		markOpen, markClose, snippetTokens, expression, candidateLimit)
+	rows, err := current.Local.Query(`SELECT rowid, bm25(search_documents, 10.0, 4.0, 1.0), source_md5
+		FROM search_documents WHERE search_documents MATCH ?`, expression)
 	if err != nil {
 		return
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var identifier int64
-		var snippet, sourceMD5 string
+		var sourceMD5 string
 		var score float64
-		if err := rows.Scan(&identifier, &snippet, &score, &sourceMD5); err != nil {
+		if err := rows.Scan(&identifier, &score, &sourceMD5); err != nil {
 			return
 		}
 		found, exists := candidates[identifier]
@@ -401,7 +411,6 @@ func textCandidates(current *session.Session, query string, candidates map[int64
 			candidates[identifier] = found
 		}
 		found.score, found.sourceMD5 = score, sourceMD5
-		found.excerpt = safeExcerpt(snippet)
 	}
 }
 

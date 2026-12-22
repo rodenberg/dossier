@@ -76,15 +76,23 @@ Command-K searches titles, headings, file names and the full text of notes. Exac
 
 Move and rename from the file's actions menu or by dragging. Before a move, Dossier shows which links and inherited properties it will affect. It updates links in notes where the target is unambiguous and leaves the rest alone. Undo is offered while the original location is still free and the moved file is unchanged.
 
+### Obsidian and Dataview
+
+In **Properties**, save any project edits, then choose **Review Dataview homepage**. Check the proposed homepage path and each change before confirming. This one-time action sets `type` to `project` and updates `org`, `status` and `priority` from the saved project. It leaves the note body and tags alone. If the homepage changes after preview, review it again before saving.
+
 ### Inbox and Needs review
 
 Files that arrive in the inbox folder are checked once they stop changing. Dossier reads routing information from JSON metadata or from YAML frontmatter at the top of a Markdown file. It accepts a project ID, a project path, an Obsidian project link, an exact project name or a namespaced project tag.
 
 A file is filed automatically only when every reference resolves to one active project. Otherwise it moves to `inbox/unknown/` and appears in **Needs review** with the reason. Dossier never invents a date, never rewrites a transcript and never sends content to a model. It does not learn routing rules from your corrections. An optional central meetings folder, off by default, can receive dated meetings.
 
+To file several items together, check the files, choose a folder and click **Move selected**. Review the final paths, including numbered names for collisions. Files that cannot be moved stay in the queue. A destination change after confirmation requires another review.
+
 ### PDFs
 
 When a PDF has no note, Dossier creates a Markdown companion beside it with the extracted text, page by page and with a link back to the PDF. Scanned pages are read with Apple's Vision text recognition and marked as OCR. An existing note is never replaced, and a PDF that cannot be read gets a reason instead of an empty note.
+
+Click the index status at the bottom of the sidebar for recent activity, failed PDFs and **Retry**. If a PDF changes, open it to compare the regenerated text with the existing note. You can save a separate copy.
 
 ### Companies, tags and appearance
 

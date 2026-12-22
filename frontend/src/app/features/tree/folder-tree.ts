@@ -19,6 +19,20 @@ const SPRING_LOAD_MILLISECONDS = 600;
 const TYPE_AHEAD_MILLISECONDS = 700;
 const DRAG_TYPE = 'application/x-dossier-path';
 
+const BUFFER_ROWS = 12;
+const MINIMUM_WINDOWED_ROWS = 150;
+
+/** Keep enough rows on both sides for continuous keyboard and wheel scrolling. */
+export function visibleRange(count: number, offset: number, height: number, rowHeight: number) {
+  if (count < MINIMUM_WINDOWED_ROWS || !height || rowHeight <= 0) return { start: 0, end: count };
+  const visible = Math.ceil(height / rowHeight);
+  const first = Math.max(0, Math.min(count - visible, Math.floor(offset / rowHeight)));
+  return {
+    start: Math.max(0, first - BUFFER_ROWS),
+    end: Math.min(count, first + visible + BUFFER_ROWS + 1),
+  };
+}
+
 /** Splits a file name so the extension stays visible when it is truncated. */
 export function splitName(name: string, folder: boolean): [string, string] {
   const index = name.lastIndexOf('.');
@@ -43,6 +57,7 @@ export function splitName(name: string, folder: boolean): [string, string] {
       class="tree scroll"
       role="tree"
       aria-label="Folders"
+      (scroll)="offset.set(list.scrollTop)"
       (keydown)="onKey($event)"
       (dragover)="onRootDragOver($event)"
       (drop)="onDrop($event, '')"
@@ -64,7 +79,8 @@ export function splitName(name: string, folder: boolean): [string, string] {
           />
         </div>
       }
-      @for (row of tree.rows(); track row.entry.path) {
+      <div aria-hidden="true" [style.height.px]="range().start * rowHeight()"></div>
+      @for (row of rendered(); track row.entry.path) {
         <div
           class="row"
           role="treeitem"
@@ -80,9 +96,7 @@ export function splitName(name: string, folder: boolean): [string, string] {
 ' +
             row.entry.path
           "
-          [attr.tabindex]="
-            tree.focusedPath() === row.entry.path || (tree.focusedPath() === '' && $first) ? 0 : -1
-          "
+          [attr.tabindex]="tabStop() === row.entry.path ? 0 : -1"
           [class.selected]="isSelected(row)"
           [class.holds-selection]="row.containsSelection"
           [class.drop-valid]="dropTarget() === row.entry.path && !dropProblem()"
@@ -171,6 +185,10 @@ export function splitName(name: string, folder: boolean): [string, string] {
           <p class="empty">This dossier has no visible files yet.</p>
         }
       }
+      <div
+        aria-hidden="true"
+        [style.height.px]="(tree.rows().length - range().end) * rowHeight()"
+      ></div>
     </div>
     <div class="visually-hidden" aria-live="polite">{{ announcement() }}</div>
   `,
@@ -356,17 +374,55 @@ export class FolderTree {
     this.view.target()?.kind === 'review' ? undefined : this.tree.selection()?.path,
   );
 
+  protected readonly offset = signal(0);
+  protected readonly rowHeight = signal(0);
+  private readonly height = signal(0);
+  protected readonly range = computed(() =>
+    visibleRange(
+      this.tree.rows().length,
+      this.offset(),
+      this.ui.newFolderParent() === undefined ? this.height() : 0,
+      this.rowHeight(),
+    ),
+  );
+  protected readonly rendered = computed(() =>
+    this.tree.rows().slice(this.range().start, this.range().end),
+  );
+  protected readonly tabStop = computed(
+    () =>
+      this.rendered().find((row) => row.entry.path === this.tree.focusedPath())?.entry.path ??
+      this.rendered()[0]?.entry.path,
+  );
+
   constructor() {
-    // Keep the selected row in view when the selection moves.
+    effect((cleanup) => {
+      const element = this.list()?.nativeElement;
+      if (!element) return;
+      const observer = new ResizeObserver(() => {
+        this.height.set(element.clientHeight);
+        this.rowHeight.set(
+          parseFloat(getComputedStyle(element).getPropertyValue('--row-height')) || 0,
+        );
+      });
+      observer.observe(element);
+      cleanup(() => observer.disconnect());
+    });
     effect(() => {
       const selected = this.selectedPath();
-      this.tree.rows();
-      if (selected !== undefined) {
-        queueMicrotask(() =>
-          document.getElementById(this.rowId(selected))?.scrollIntoView({ block: 'nearest' }),
-        );
-      }
+      const position = this.tree.rows().findIndex((row) => row.entry.path === selected);
+      if (position >= 0) queueMicrotask(() => this.scrollToRow(position));
     });
+  }
+
+  private scrollToRow(position: number): void {
+    const element = this.list()?.nativeElement;
+    const height = this.rowHeight();
+    if (!element || !height) return;
+    const top = position * height + 2;
+    if (top < element.scrollTop) element.scrollTop = top;
+    else if (top + height > element.scrollTop + element.clientHeight)
+      element.scrollTop = top + height - element.clientHeight;
+    this.offset.set(element.scrollTop);
   }
 
   protected rowId(path: string): string {
@@ -448,7 +504,11 @@ export class FolderTree {
     const focusAt = (position: number) => {
       const target = rows[Math.max(0, Math.min(rows.length - 1, position))];
       this.tree.focusedPath.set(target.entry.path);
-      queueMicrotask(() => document.getElementById(this.rowId(target.entry.path))?.focus());
+      this.scrollToRow(rows.indexOf(target));
+      requestAnimationFrame(() => {
+        if (this.tree.focusedPath() === target.entry.path)
+          document.getElementById(this.rowId(target.entry.path))?.focus();
+      });
     };
     switch (event.key) {
       case 'ArrowDown':

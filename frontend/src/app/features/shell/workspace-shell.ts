@@ -379,13 +379,14 @@ export class WorkspaceShell {
   private async onDossierChanged(sequence: number, open: boolean): Promise<void> {
     this.ui.closeAll();
     this.view.reset();
+    this.toasts.toasts.set([]);
+    void this.catalog.reload();
+    void this.review.reload();
+    void this.index.reload();
     await this.tree.start();
     if (!open || this.workspace.sequence() !== sequence) {
       return;
     }
-    void this.catalog.reload();
-    void this.review.reload();
-    void this.index.reload();
     const layout = await Settings.Layout();
     if (this.workspace.sequence() !== sequence) {
       return;

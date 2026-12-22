@@ -4,6 +4,7 @@ import { Service as Navigation } from '@backend/features/navigation';
 import { Service as Search } from '@backend/features/search';
 import type { Facets, Filters, Response, Result } from '@backend/features/search';
 import { displayPath, parentPath } from '@core/paths';
+import { ToastStore } from '@core/toast-store';
 import { UiStore } from '@core/ui-store';
 import { ViewStore } from '@core/view-store';
 import { Autofocus } from '@shared/autofocus';
@@ -134,7 +135,7 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
 
       @if (response()?.partial) {
         <p class="partial">
-          <app-icon name="refresh" [size]="12" /> The index is being rebuilt. Results may be
+          <app-icon name="refresh" [size]="12" /> Index coverage is partial. Results may be
           incomplete; file names still work.
         </p>
       }
@@ -356,6 +357,7 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
 export class SearchPanel {
   protected readonly ui = inject(UiStore);
   protected readonly view = inject(ViewStore);
+  private readonly toasts = inject(ToastStore);
   private readonly sanitizer = inject(DomSanitizer);
 
   protected readonly query = signal('');
@@ -436,9 +438,11 @@ export class SearchPanel {
 
   private schedule(): void {
     clearTimeout(this.timer);
+    this.request++;
+    this.response.set(undefined);
     this.highlighted.set(0);
     if (this.showsRecents()) {
-      this.response.set(undefined);
+      this.loading.set(false);
       return;
     }
     this.loading.set(true);
@@ -446,7 +450,7 @@ export class SearchPanel {
   }
 
   private async run(): Promise<void> {
-    const request = ++this.request;
+    const request = this.request;
     try {
       const response = await Search.Search({
         query: this.query(),
@@ -456,11 +460,18 @@ export class SearchPanel {
       if (request === this.request) {
         this.response.set(response);
       }
+    } catch (error) {
+      if (request === this.request) this.toasts.showFailure(error);
     } finally {
       if (request === this.request) {
         this.loading.set(false);
       }
     }
+  }
+
+  ngOnDestroy(): void {
+    clearTimeout(this.timer);
+    this.request++;
   }
 
   protected toggleFilters(): void {

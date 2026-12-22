@@ -23,18 +23,26 @@ export class CatalogStore {
     void Catalog.Swatches().then((swatches) => this.swatches.set(swatches ?? []));
   }
 
+  private request = 0;
+  private loadedSequence = -1;
+
   async reload(): Promise<void> {
-    if (!this.workspace.open()) {
+    const request = ++this.request;
+    const sequence = this.workspace.sequence();
+    const switched = this.loadedSequence !== sequence;
+    this.loadedSequence = sequence;
+    if (switched || !this.workspace.open()) {
       this.companies.set([]);
       this.tags.set([]);
       this.projects.set([]);
-      return;
+      if (!this.workspace.open()) return;
     }
     const [companies, tags, projects] = await Promise.all([
       Catalog.ListCompanies(),
       Catalog.ListTags(),
       Catalog.ListProjects(),
     ]);
+    if (request !== this.request || sequence !== this.workspace.sequence()) return;
     this.companies.set(companies ?? []);
     this.tags.set(tags ?? []);
     this.projects.set(projects ?? []);
