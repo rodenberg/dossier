@@ -336,25 +336,6 @@ func (service *Service) UpdatePaths(mutation domain.Mutation, paths session.Path
 	return service.State(), nil
 }
 
-// SetShowInbox lists or hides the inbox in the tree.
-func (service *Service) SetShowInbox(mutation domain.Mutation, show bool) error {
-	current, err := service.holder.For(mutation.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	if err := current.RequireWritable(); err != nil {
-		return err
-	}
-	if err := preferences.SetBool(current.Settings, session.SettingShowInbox, show); err != nil {
-		return err
-	}
-	current.Reload()
-	service.publisher.Publish(domain.EventTreeChanged, domain.TreeChangedEvent{All: true})
-	service.publisher.Publish(domain.EventSettingsChanged, domain.SettingsChangedEvent{Section: "files"})
-	service.RequestPublish(true)
-	return nil
-}
-
 // shelveConflictedCopies moves the Dropbox conflicted copies of the
 // dossier database into the local backups, so they stay recoverable and
 // stop pausing publication.

@@ -63,7 +63,6 @@ type Files struct {
 	Patterns    string `json:"patterns"`
 	PDFMarkdown bool   `json:"pdfMarkdown"`
 	AutoFile    bool   `json:"autoFile"`
-	ShowInbox   bool   `json:"showInbox"`
 }
 
 // AutomationPreview tells what turning a switch on would start.
@@ -128,7 +127,6 @@ func (service *Service) Files() (Files, error) {
 		Patterns:    strings.Join(session.LoadPatterns(current.Settings), "\n"),
 		PDFMarkdown: current.PDFMarkdown(),
 		AutoFile:    current.AutoFile(),
-		ShowInbox:   preferences.Bool(current.Settings, session.SettingShowInbox, session.DefaultShowInbox),
 	}, nil
 }
 

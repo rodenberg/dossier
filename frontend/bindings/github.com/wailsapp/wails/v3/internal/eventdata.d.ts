@@ -16,6 +16,7 @@ declare module "@wailsio/runtime" {
             "app:navigate": domain$0.NavigateEvent;
             "catalog:changed": domain$0.CatalogChangedEvent;
             "files:dropped": domain$0.FilesDroppedEvent;
+            "inbox:changed": domain$0.InboxChangedEvent;
             "publication:changed": domain$0.PublicationChangedEvent;
             "review:count-changed": domain$0.ReviewCountChangedEvent;
             "scan:progress": domain$0.ScanProgressEvent;

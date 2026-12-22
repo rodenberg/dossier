@@ -6,6 +6,7 @@
 package intake
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 	"dossier/src/shared/failures"
 	"dossier/src/shared/journal"
 	"dossier/src/shared/pathkeys"
+	"dossier/src/shared/preferences"
 	"dossier/src/shared/session"
 	"dossier/src/shared/visibility"
 )
@@ -43,6 +46,9 @@ const (
 	// stabilityInterval separates the two samples that must agree before
 	// a file is considered completely written.
 	stabilityInterval = 2 * time.Second
+	// pollInterval is how often the inbox is checked, whether or not the
+	// file watcher reported anything.
+	pollInterval = 10 * time.Second
 	// probeBytes is the bounded read that proves a file is readable.
 	probeBytes         = 64 * 1024
 	maximumNumberedTry = 999
@@ -84,9 +90,13 @@ type Service struct {
 	projects       Projects
 	index          Index
 
-	// interval and now are replaceable in tests.
+	// interval, poll and now are replaceable in tests.
 	interval time.Duration
-	now      func() time.Time
+	poll     time.Duration
+	// stopPolling ends the background check and polling waits for it.
+	stopPolling chan struct{}
+	polling     sync.WaitGroup
+	now         func() time.Time
 
 	mutex   sync.Mutex
 	samples map[string]sample
@@ -97,6 +107,14 @@ type Service struct {
 	// passing serialises intake passes.
 	passing sync.Mutex
 	stopped bool
+	// device holds the processing rules of this device.
+	device *preferences.DeviceStore
+	// processing are the arrivals a rule is working on.
+	processing map[string]bool
+	// seen is the arrivals of the last pass, to tell when they change.
+	seen    string
+	running context.Context
+	cancel  context.CancelFunc
 }
 
 // NewService returns the intake service.
@@ -105,7 +123,8 @@ func NewService(holder *session.Holder, publisher eventbus.Publisher, requestPub
 		requestPublish = func(bool) {}
 	}
 	return &Service{holder: holder, publisher: publisher, requestPublish: requestPublish, projects: projects, index: index,
-		interval: stabilityInterval, now: time.Now, samples: map[string]sample{}, links: map[string]meetingLink{}}
+		interval: stabilityInterval, poll: pollInterval, now: time.Now, samples: map[string]sample{}, links: map[string]meetingLink{},
+		processing: map[string]bool{}}
 }
 
 // SetIndex wires the index refresh, which is created after this service.
@@ -137,6 +156,44 @@ func (service *Service) Start(current *session.Session) {
 		service.recover(current)
 	}
 	service.Notify(current)
+	service.startPolling(current)
+}
+
+// startPolling checks the inbox in the background: a synced folder can
+// receive a file without any event reaching the watcher.
+func (service *Service) startPolling(current *session.Session) {
+	service.endPolling()
+	stop := make(chan struct{})
+	service.mutex.Lock()
+	service.stopPolling = stop
+	interval := service.poll
+	service.mutex.Unlock()
+	service.polling.Add(1)
+	go func() {
+		defer service.polling.Done()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				if service.holder.Peek() == current {
+					service.Process(current)
+				}
+			}
+		}
+	}()
+}
+
+func (service *Service) endPolling() {
+	service.mutex.Lock()
+	if service.stopPolling != nil {
+		close(service.stopPolling)
+		service.stopPolling = nil
+	}
+	service.mutex.Unlock()
+	service.polling.Wait()
 }
 
 // Stop ends intake for a dossier and waits for the pass in progress.
@@ -145,11 +202,16 @@ func (service *Service) Start(current *session.Session) {
 func (service *Service) Stop(*session.Session) {
 	service.mutex.Lock()
 	service.stopped = true
+	if service.cancel != nil {
+		service.cancel()
+		service.running, service.cancel = nil, nil
+	}
 	if service.timer != nil {
 		service.timer.Stop()
 		service.timer = nil
 	}
 	service.mutex.Unlock()
+	service.endPolling()
 	service.passing.Lock()
 	//nolint:staticcheck // The lock only waits for the running pass.
 	service.passing.Unlock()
@@ -208,6 +270,17 @@ func (service *Service) Process(current *session.Session) {
 		service.reconcileReview(current)
 	}
 	arrivals, blocked := service.arrivals(current)
+	listed := strconv.Itoa(blocked) + "\n"
+	for _, arrival := range arrivals {
+		listed += arrival.path + "\n"
+	}
+	service.mutex.Lock()
+	differs := listed != service.seen
+	service.seen = listed
+	service.mutex.Unlock()
+	if differs {
+		service.changed()
+	}
 	waiting, unreadable := 0, 0
 	if current.Writable() {
 		for _, arrival := range arrivals {
@@ -230,8 +303,12 @@ func (service *Service) Process(current *session.Session) {
 	service.mutex.Unlock()
 	if after := reviewCount(current); after != before {
 		service.publishCount(current)
+		service.changed()
 	}
 	linking := current.Writable() && service.linkMeetings(current)
+	if current.Writable() && service.linkRuns(current) {
+		linking = true
+	}
 	// An unreadable file is tried again like one still being written: a
 	// permission can be granted without any event reaching the watcher.
 	if (waiting+unreadable > 0 || linking) && current.Writable() {
@@ -360,6 +437,9 @@ func (service *Service) handle(current *session.Session, found arrival) bool {
 	if err != nil {
 		return false
 	}
+	if rule, matched := matchRule(service.rulesOf(current), current.Paths().Inbox, found.path); matched {
+		return service.applyRule(current, found, digest, rule, projects)
+	}
 	outcome := evaluate(current, projects, readHints(found.absolute, name), name)
 	if outcome.resolved() && !current.AutoFile() {
 		outcome = review(ReasonAutoFilingOff, "Automatic filing is off.", outcome.candidates...)
@@ -369,7 +449,12 @@ func (service *Service) handle(current *session.Session, found arrival) bool {
 		outcome = service.flagDuplicate(current, outcome, name, digest)
 	}
 	if !outcome.resolved() {
-		return service.sendToReview(current, found, digest, outcome)
+		destination, ok := service.sendToReview(current, found, digest, outcome)
+		if ok {
+			service.record(current, run{source: found.path, current: destination, name: name, digest: digest, status: runReview,
+				message: outcome.reason, details: runDetails{Size: found.information.Size()}})
+		}
+		return ok
 	}
 	destination := pathkeys.Join(outcome.folder, name)
 	operationID, err := service.move(current, found.path, destination, name, digest, true)
@@ -381,6 +466,9 @@ func (service *Service) handle(current *session.Session, found arrival) bool {
 	service.forget(found.path)
 	service.afterFiling(current, destination, outcome)
 	message := "Moved " + name + " to " + outcome.place
+	service.record(current, run{source: found.path, current: destination, name: name, digest: digest, status: runProcessed,
+		message: "Moved to " + outcome.place, details: runDetails{Size: found.information.Size(),
+			Projects: []linkedProject{{ID: outcome.project.ID, Name: outcome.project.DisplayName}}}})
 	journal.New(current.Local, current.Files.PreimagesDirectory()).Note("intake", message)
 	service.publisher.Publish(domain.EventNotice, domain.NoticeEvent{Message: message, Tone: "success", OperationID: operationID, Path: destination})
 	return true
@@ -551,33 +639,33 @@ func ensureDirectory(current *session.Session, folder string) (string, error) {
 // sendToReview moves a stable unresolved arrival to the unknown folder
 // under its original basename. A collision gets a numbered suffix and the
 // original name is retained.
-func (service *Service) sendToReview(current *session.Session, found arrival, digest string, outcome decision) bool {
+func (service *Service) sendToReview(current *session.Session, found arrival, digest string, outcome decision) (string, bool) {
 	unknown := current.Paths().Unknown()
 	if !current.Rules().Intake(pathkeys.Join(unknown, pathkeys.Base(found.path))) {
-		return false
+		return "", false
 	}
 	unknownAbsolute, err := ensureDirectory(current, unknown)
 	if err != nil {
-		return false
+		return "", false
 	}
 	original := pathkeys.Base(found.path)
 	name := freeName(unknownAbsolute, original)
 	if name == "" {
-		return false
+		return "", false
 	}
 	destination := pathkeys.Join(unknown, name)
 	if !current.Rules().Intake(destination) {
-		return false
+		return "", false
 	}
 	if recheck, err := atomicfile.SHA256File(found.absolute); err != nil || recheck != digest {
-		return false
+		return "", false
 	}
 	if err := atomicfile.MoveNoReplace(found.absolute, filepath.Join(unknownAbsolute, name)); err != nil {
-		return false
+		return "", false
 	}
 	service.forget(found.path)
 	service.addReviewRow(current, destination, original, digest, "unknown", outcome.code, outcome.reason)
-	return true
+	return destination, true
 }
 
 // freeName returns the name, or the first free numbered variant of it.

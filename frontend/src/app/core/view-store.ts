@@ -10,10 +10,15 @@ import { WorkspaceStore } from './workspace-store';
 
 /** What the reader pane shows. */
 export interface Target {
-  kind: 'folder' | 'file' | 'review';
+  kind: 'folder' | 'file' | 'review' | 'inbox';
   path: string;
   /** A heading to scroll to once the page shows. */
   anchor?: string;
+}
+
+/** A screen of its own, not a page of the folder tree. */
+export function isScreen(target: Target): boolean {
+  return target.kind === 'review' || target.kind === 'inbox';
 }
 
 interface HistoryEntry {
@@ -63,7 +68,7 @@ export class ViewStore {
   /** The folder new notes and folders go to: the selection, or its parent. */
   readonly currentFolder = computed(() => {
     const target = this.target();
-    if (!target || target.kind === 'review') {
+    if (!target || isScreen(target)) {
       return '';
     }
     return target.kind === 'folder' ? target.path : parentPath(target.path);
@@ -74,7 +79,7 @@ export class ViewStore {
       'tree:changed',
       (event) => this.onDiskChange(event.files ?? [], event.folders ?? [], event.all),
     );
-    // Chips and tiles follow a change of companies, tags or projects.
+    // Chips and tiles follow a change of entities, tags or projects.
     onRuntimeEvent('catalog:changed', () => {
       if (this.preview()?.project) {
         void this.reloadInPlace(true);
@@ -110,6 +115,10 @@ export class ViewStore {
     await this.show({ kind: 'file', path, anchor }, record);
   }
 
+  openInbox(record = true): void {
+    void this.show({ kind: 'inbox', path: '' }, record);
+  }
+
   openReview(record = true): void {
     void this.show({ kind: 'review', path: '' }, record);
   }
@@ -129,7 +138,7 @@ export class ViewStore {
   /** Shows the previous page, as "Return to last note" does. */
   async returnToLastNote(): Promise<void> {
     for (let position = this.index - 1; position >= 0; position--) {
-      if (this.history[position].target.kind !== 'review') {
+      if (!isScreen(this.history[position].target)) {
         await this.travel(position);
         return;
       }
@@ -197,7 +206,7 @@ export class ViewStore {
     this.failure.set('');
     this.restoreScroll.set(scroll);
     this.ui.sidebarOverlayOpen.set(false);
-    if (target.kind === 'review') {
+    if (isScreen(target)) {
       this.preview.set(undefined);
       this.landing.set(undefined);
       return;
@@ -250,7 +259,7 @@ export class ViewStore {
   /** Reloads the page shown when its file or its folder changed on disk. */
   private onDiskChange(files: string[], folders: string[], all: boolean): void {
     const target = this.target();
-    if (!target || target.kind === 'review' || !this.workspace.open()) {
+    if (!target || isScreen(target) || !this.workspace.open()) {
       return;
     }
     const shown = this.preview()?.path ?? '';
@@ -272,7 +281,7 @@ export class ViewStore {
    */
   async reloadInPlace(force = false): Promise<void> {
     const target = this.target();
-    if (!target || target.kind === 'review') {
+    if (!target || isScreen(target)) {
       return;
     }
     const request = ++this.request;

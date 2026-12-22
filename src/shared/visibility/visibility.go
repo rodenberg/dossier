@@ -52,8 +52,6 @@ type Configuration struct {
 	DatabaseName string
 	// InboxPath is the relative intake folder, empty when there is none.
 	InboxPath string
-	// ShowInbox lists the eligible inbox files in the tree.
-	ShowInbox bool
 	// CaseSensitive follows the case rules of the dossier volume.
 	CaseSensitive bool
 }
@@ -168,17 +166,10 @@ func (rules *Rules) Eligible(relativePath string, isDirectory bool) bool {
 	return rules.Classify(relativePath, isDirectory) == ClassVisible
 }
 
-// Listed reports whether a path appears in the tree: ordinary content, and
-// the inbox when the dossier shows it.
+// Listed reports whether a path appears in the tree. The inbox never does:
+// it has its own screen.
 func (rules *Rules) Listed(relativePath string, isDirectory bool) bool {
-	switch rules.Classify(relativePath, isDirectory) {
-	case ClassVisible:
-		return true
-	case ClassInbox:
-		return rules.configuration.ShowInbox
-	default:
-		return false
-	}
+	return rules.Classify(relativePath, isDirectory) == ClassVisible
 }
 
 // Intake reports whether a path inside the inbox may be handled by intake:

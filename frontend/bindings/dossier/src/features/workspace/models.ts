@@ -94,7 +94,7 @@ export interface OccupiedName {
 }
 
 /**
- * OrgCandidate is an org note setup offers to import as a company.
+ * OrgCandidate is an org note setup offers to import as an entity.
  */
 export interface OrgCandidate {
     "key": string;
@@ -333,7 +333,7 @@ export interface SetupRequest {
     "projects": string[] | null;
 
     /**
-     * Orgs are the org note keys to import as companies.
+     * Orgs are the org note keys to import as entities.
      */
     "orgs": string[] | null;
 

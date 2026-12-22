@@ -12,6 +12,7 @@ const (
 	EventFilesDropped       = "files:dropped"
 	EventNotice             = "activity:notice"
 	EventNavigate           = "app:navigate"
+	EventInboxChanged       = "inbox:changed"
 )
 
 // WorkspaceChangedEvent tells another dossier is open, or none: every view
@@ -31,10 +32,10 @@ type TreeChangedEvent struct {
 	All     bool     `json:"all"`
 }
 
-// CatalogChangedEvent tells companies, tags or projects changed, so chips,
+// CatalogChangedEvent tells entities, tags or projects changed, so chips,
 // aliases and filters are refreshed.
 type CatalogChangedEvent struct {
-	// Kind is "companies", "tags" or "projects".
+	// Kind is "entities", "tags" or "projects".
 	Kind string `json:"kind"`
 }
 
@@ -86,3 +87,6 @@ type NavigateEvent struct {
 	Screen string `json:"screen"`
 	Target string `json:"target"`
 }
+
+// InboxChangedEvent tells the inbox, its history or its rules changed.
+type InboxChangedEvent struct{}

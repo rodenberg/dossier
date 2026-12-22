@@ -82,6 +82,7 @@ func newServices() (*services, error) {
 	featureServices.Intake = intake.NewService(holder, bus, publish, featureServices.Catalog, nil)
 	featureServices.Indexing = indexing.NewService(holder, bus, publish, featureServices.Catalog, featureServices.Intake, featureServices.PDFConversion)
 	featureServices.Intake.SetIndex(featureServices.Indexing)
+	featureServices.Intake.SetDevice(store)
 	featureServices.Intake.SetMediaAddress(mediaAddress)
 	featureServices.PDFConversion.SetIndex(featureServices.Indexing)
 	featureServices.Search = search.NewService(holder, scanProgress{featureServices.Indexing})

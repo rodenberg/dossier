@@ -511,11 +511,11 @@ func TestSetupCreateProjectAndSearchEndToEnd(t *testing.T) {
 			}
 		}
 		project := table.project("Data Warehouse")
-		if project.RootPath != warehouse || project.Status != domain.StatusActive || project.Company == nil || project.Company.OrgKey != "ppfa" ||
+		if project.RootPath != warehouse || project.Status != domain.StatusActive || project.Entity == nil || project.Entity.OrgKey != "ppfa" ||
 			project.Personal || len(project.Tags) != 1 || project.Tags[0].Key != "finance" {
 			t.Fatalf("the legacy frontmatter was not adopted: %+v", project)
 		}
-		if website := table.project("Website"); website.Company == nil || website.Company.OrgKey != "cx" {
+		if website := table.project("Website"); website.Entity == nil || website.Entity.OrgKey != "cx" {
 			t.Fatalf("unexpected project %+v", website)
 		}
 		if roots := entryNames(table.listing("")); !equalLists(roots, []string{"1 - Projects", "2 - Areas"}) {
@@ -846,7 +846,6 @@ func TestA20ServicesStartWithoutDossier(t *testing.T) {
 			_, err := started.Workspace.UpdatePaths(mutation, session.Paths{Projects: "projects"})
 			return err
 		},
-		"Workspace.SetShowInbox":       func() error { return started.Workspace.SetShowInbox(mutation, true) },
 		"Workspace.ResolvePublication": func() error { _, err := started.Workspace.ResolvePublication(mutation, "keepLocal"); return err },
 		"Workspace.RestoreBackup":      func() error { _, err := started.Workspace.RestoreBackup(mutation, "backup"); return err },
 		"Navigation.ListChildren":      func() error { _, err := started.Navigation.ListChildren("", 0, 0); return err },
@@ -858,16 +857,16 @@ func TestA20ServicesStartWithoutDossier(t *testing.T) {
 		"Search.Facets":                func() error { _, err := started.Search.Facets(); return err },
 		"Indexing.StartScan":           func() error { _, err := started.Indexing.StartScan(); return err },
 		"Indexing.Activity":            func() error { _, err := started.Indexing.Activity(); return err },
-		"Catalog.ListCompanies":        func() error { _, err := started.Catalog.ListCompanies(); return err },
-		"Catalog.SaveCompany": func() error {
-			_, err := started.Catalog.SaveCompany(mutation, catalog.CompanyInput{Name: "PPFA"})
+		"Catalog.ListEntities":         func() error { _, err := started.Catalog.ListEntities(); return err },
+		"Catalog.SaveEntity": func() error {
+			_, err := started.Catalog.SaveEntity(mutation, catalog.EntityInput{Name: "PPFA"})
 			return err
 		},
-		"Catalog.SetDefaultCompany": func() error { return started.Catalog.SetDefaultCompany(mutation, "company") },
-		"Catalog.ArchiveCompany":    func() error { return started.Catalog.ArchiveCompany(mutation, "company", true) },
-		"Catalog.DeleteCompany":     func() error { return started.Catalog.DeleteCompany(mutation, "company", "") },
-		"Catalog.ListTags":          func() error { _, err := started.Catalog.ListTags(); return err },
-		"Catalog.PreviewTag":        func() error { _, err := started.Catalog.PreviewTag(catalog.TagInput{Label: "finance"}); return err },
+		"Catalog.SetDefaultEntity": func() error { return started.Catalog.SetDefaultEntity(mutation, "entity") },
+		"Catalog.ArchiveEntity":    func() error { return started.Catalog.ArchiveEntity(mutation, "entity", true) },
+		"Catalog.DeleteEntity":     func() error { return started.Catalog.DeleteEntity(mutation, "entity", "") },
+		"Catalog.ListTags":         func() error { _, err := started.Catalog.ListTags(); return err },
+		"Catalog.PreviewTag":       func() error { _, err := started.Catalog.PreviewTag(catalog.TagInput{Label: "finance"}); return err },
 		"Catalog.SaveTag": func() error {
 			_, err := started.Catalog.SaveTag(mutation, catalog.TagInput{Label: "finance"})
 			return err
@@ -1065,8 +1064,8 @@ func inputOf(project domain.Project) catalog.ProjectInput {
 	input := catalog.ProjectInput{Name: project.DisplayName, Personal: project.Personal, Status: project.Status,
 		Priority: project.Priority, Color: project.ExplicitColor, IconID: project.IconID, Ticket: project.Ticket,
 		Repo: project.Repo, Aliases: project.Aliases, Custom: project.Custom}
-	if project.Company != nil {
-		input.CompanyID = project.Company.ID
+	if project.Entity != nil {
+		input.EntityID = project.Entity.ID
 	}
 	for _, tag := range project.Tags {
 		input.Tags = append(input.Tags, tag.Label)
@@ -1346,19 +1345,19 @@ func TestA06PersonalProjectSurvivesRestart(t *testing.T) {
 	numberedLayout(t, root)
 	table.setUp(root)
 
-	companies, err := table.services.Catalog.ListCompanies()
-	if err != nil || len(companies) != 2 {
-		t.Fatalf("the companies of the legacy notes were not imported: %+v %v", companies, err)
+	entities, err := table.services.Catalog.ListEntities()
+	if err != nil || len(entities) != 3 {
+		t.Fatalf("the entities of the legacy notes were not imported: %+v %v", entities, err)
 	}
-	byKey := map[string]domain.Company{}
-	for _, company := range companies {
-		byKey[company.OrgKey] = company
+	byKey := map[string]domain.Entity{}
+	for _, entity := range entities {
+		byKey[entity.OrgKey] = entity
 	}
-	if err := table.services.Catalog.SetDefaultCompany(table.mutation(), byKey["ppfa"].ID); err != nil {
-		t.Fatalf("setting the default company: %v", err)
+	if err := table.services.Catalog.SetDefaultEntity(table.mutation(), byKey["ppfa"].ID); err != nil {
+		t.Fatalf("setting the default entity: %v", err)
 	}
 	created, err := table.services.Catalog.CreateProject(table.mutation(), catalog.ProjectInput{Name: "Side quest",
-		CompanyID: byKey["ppfa"].ID, Personal: true, Tags: []string{"Reporting", "Finance"}, Aliases: []string{"Quest"}})
+		EntityID: byKey["ppfa"].ID, Personal: true, Tags: []string{"Reporting", "Finance"}, Aliases: []string{"Quest"}})
 	if err != nil {
 		t.Fatalf("creating the project: %v", err)
 	}
@@ -1370,7 +1369,7 @@ func TestA06PersonalProjectSurvivesRestart(t *testing.T) {
 		for _, tag := range project.Tags {
 			tags = append(tags, tag.Key)
 		}
-		if project.ID != created.Project.ID || !project.Personal || project.Company == nil || project.Company.OrgKey != "ppfa" ||
+		if project.ID != created.Project.ID || !project.Personal || project.Entity == nil || project.Entity.OrgKey != "ppfa" ||
 			!equalLists(tags, []string{"reporting", "finance"}) || !equalLists(project.Aliases, []string{"Quest"}) || project.RootPath != folder {
 			t.Fatalf("%s: unexpected project %+v", moment, project)
 		}
@@ -1388,30 +1387,30 @@ func TestA06PersonalProjectSurvivesRestart(t *testing.T) {
 	check("after creation")
 
 	// Changing the default affects future projects only.
-	if err := table.services.Catalog.SetDefaultCompany(table.mutation(), byKey["cx"].ID); err != nil {
-		t.Fatalf("changing the default company: %v", err)
+	if err := table.services.Catalog.SetDefaultEntity(table.mutation(), byKey["cx"].ID); err != nil {
+		t.Fatalf("changing the default entity: %v", err)
 	}
-	companies, _ = table.services.Catalog.ListCompanies()
+	entities, _ = table.services.Catalog.ListEntities()
 	defaults := 0
-	for _, company := range companies {
-		if company.IsDefault {
+	for _, entity := range entities {
+		if entity.IsDefault {
 			defaults++
-			if company.OrgKey != "cx" {
-				t.Fatalf("the default is %s", company.OrgKey)
+			if entity.OrgKey != "cx" {
+				t.Fatalf("the default is %s", entity.OrgKey)
 			}
 		}
 	}
 	if defaults != 1 {
-		t.Fatalf("%d default companies", defaults)
+		t.Fatalf("%d default entities", defaults)
 	}
 	check("after changing the default")
 	table.relaunch()
 	table.reindex()
 	check("after a restart")
-	companies, _ = table.services.Catalog.ListCompanies()
-	for _, company := range companies {
-		if company.IsDefault != (company.OrgKey == "cx") {
-			t.Fatalf("the default did not survive the restart: %+v", companies)
+	entities, _ = table.services.Catalog.ListEntities()
+	for _, entity := range entities {
+		if entity.IsDefault != (entity.OrgKey == "cx") {
+			t.Fatalf("the default did not survive the restart: %+v", entities)
 		}
 	}
 }
@@ -1576,9 +1575,9 @@ func TestA09MovingAFolderBetweenProjectsPreviewsInheritance(t *testing.T) {
 			impact.MovesProject || impact.Folders != 2 || impact.SourceProject == nil || impact.TargetProject == nil {
 			t.Fatalf("unexpected plan %+v", plan)
 		}
-		if impact.SourceProject.DisplayName != "Data Warehouse" || impact.SourceProject.Company.OrgKey != "ppfa" ||
-			impact.TargetProject.DisplayName != "Website" || impact.TargetProject.Company.OrgKey != "cx" {
-			t.Fatalf("the preview does not show the company change: %+v", impact)
+		if impact.SourceProject.DisplayName != "Data Warehouse" || impact.SourceProject.Entity.OrgKey != "ppfa" ||
+			impact.TargetProject.DisplayName != "Website" || impact.TargetProject.Entity.OrgKey != "cx" {
+			t.Fatalf("the preview does not show the entity change: %+v", impact)
 		}
 		if _, err := table.services.Files.CommitMove(table.mutation(), plan.ID, files.MoveOptions{UpdateLinks: true}); !failures.Is(err, failures.KindConflict) {
 			t.Fatalf("the move ran without confirmation: %v", err)
@@ -1852,8 +1851,8 @@ func TestA13A14ReviewQueueEndToEnd(t *testing.T) {
 		t.Fatalf("the contradictory file does not show both candidates: %+v %v", detail.Suggestions, err)
 	}
 	for _, suggestion := range detail.Suggestions {
-		if suggestion.Company == "" || suggestion.ProjectName == "" {
-			t.Fatalf("a suggestion has no company label: %+v", suggestion)
+		if suggestion.Entity == "" || suggestion.ProjectName == "" {
+			t.Fatalf("a suggestion has no entity label: %+v", suggestion)
 		}
 	}
 	// A PDF waiting for review gets no Markdown before it is filed.
@@ -1961,7 +1960,7 @@ func TestA15RenamedProjectStaysLinkedAndCopyIsFlagged(t *testing.T) {
 		table.reindex()
 		linked, err := table.services.Catalog.Project(project.ID)
 		if err != nil || linked.RootPath != renamed || linked.Detached || linked.DisplayName != "Website" ||
-			linked.Company == nil || linked.Company.OrgKey != "cx" {
+			linked.Entity == nil || linked.Entity.OrgKey != "cx" {
 			t.Fatalf("the project is not linked to the renamed folder: %+v %v", linked, err)
 		}
 		if duplicates := table.services.Catalog.Duplicates(); len(duplicates) != 0 {
@@ -2160,41 +2159,41 @@ func TestA19TagsAndPreferencesKeepTheirScope(t *testing.T) {
 		}
 	})
 
-	stage(t, "archiving the default company keeps the default constraint", func(t *testing.T) {
-		companies, err := table.services.Catalog.ListCompanies()
-		if err != nil || len(companies) != 2 {
-			t.Fatalf("unexpected companies %+v %v", companies, err)
+	stage(t, "archiving the default entity keeps the default constraint", func(t *testing.T) {
+		entities, err := table.services.Catalog.ListEntities()
+		if err != nil || len(entities) != 3 {
+			t.Fatalf("unexpected entities %+v %v", entities, err)
 		}
-		var ppfa domain.Company
-		for _, company := range companies {
-			if company.OrgKey == "ppfa" {
-				ppfa = company
+		var ppfa domain.Entity
+		for _, entity := range entities {
+			if entity.OrgKey == "ppfa" {
+				ppfa = entity
 			}
 		}
-		for _, company := range companies {
-			if err := table.services.Catalog.SetDefaultCompany(table.mutation(), company.ID); err != nil {
+		for _, entity := range entities {
+			if err := table.services.Catalog.SetDefaultEntity(table.mutation(), entity.ID); err != nil {
 				t.Fatalf("setting the default: %v", err)
 			}
 		}
-		if err := table.services.Catalog.SetDefaultCompany(table.mutation(), ppfa.ID); err != nil {
+		if err := table.services.Catalog.SetDefaultEntity(table.mutation(), ppfa.ID); err != nil {
 			t.Fatalf("setting the default: %v", err)
 		}
-		if err := table.services.Catalog.ArchiveCompany(table.mutation(), ppfa.ID, true); err != nil {
-			t.Fatalf("archiving the default company: %v", err)
+		if err := table.services.Catalog.ArchiveEntity(table.mutation(), ppfa.ID, true); err != nil {
+			t.Fatalf("archiving the default entity: %v", err)
 		}
-		companies, _ = table.services.Catalog.ListCompanies()
-		for _, company := range companies {
-			if company.IsDefault {
-				t.Fatalf("an archived or other company is the default: %+v", company)
+		entities, _ = table.services.Catalog.ListEntities()
+		for _, entity := range entities {
+			if entity.IsDefault {
+				t.Fatalf("an archived or other entity is the default: %+v", entity)
 			}
-			if company.Archived != (company.ID == ppfa.ID) {
-				t.Fatalf("unexpected archive state %+v", company)
+			if entity.Archived != (entity.ID == ppfa.ID) {
+				t.Fatalf("unexpected archive state %+v", entity)
 			}
 		}
-		if err := table.services.Catalog.SetDefaultCompany(table.mutation(), ppfa.ID); err == nil {
-			t.Fatal("an archived company became the default")
+		if err := table.services.Catalog.SetDefaultEntity(table.mutation(), ppfa.ID); err == nil {
+			t.Fatal("an archived entity became the default")
 		}
-		if project := table.project("Data Warehouse"); project.Company == nil || project.Company.ID != ppfa.ID {
+		if project := table.project("Data Warehouse"); project.Entity == nil || project.Entity.ID != ppfa.ID {
 			t.Fatalf("archiving reassigned the project: %+v", project)
 		}
 		if table.properties(warehouse).OrgKey != "ppfa" {

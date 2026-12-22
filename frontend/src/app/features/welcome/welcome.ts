@@ -251,9 +251,9 @@ import { Toggle } from '@shared/toggle';
           }
 
           @if (preview()!.orgs?.length) {
-            <h2 class="eyebrow">Companies</h2>
+            <h2 class="eyebrow">Entities</h2>
             <p class="muted">
-              Org notes found in "orgs". Selected ones are imported as companies; the notes are not
+              Org notes found in "orgs". Selected ones are imported as entities; the notes are not
               changed.
             </p>
             <ul class="candidates">
@@ -727,7 +727,7 @@ export class Welcome {
       parts.push('existing _.md will be merged');
     }
     if (candidate.orgKey) {
-      parts.push('company ' + candidate.orgKey);
+      parts.push('entity ' + candidate.orgKey);
     }
     if (candidate.missingSidecars > 0) {
       parts.push(

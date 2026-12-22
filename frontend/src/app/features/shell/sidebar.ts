@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { Actions } from '@core/actions';
+import { InboxStore } from '@core/inbox-store';
 import { IndexStore } from '@core/index-store';
 import { MenuStore } from '@core/menu-store';
 import { ReviewStore } from '@core/review-store';
@@ -33,6 +34,22 @@ const BADGE_CAP = 99;
       <kbd>⌘</kbd><kbd>K</kbd>
     </button>
 
+    <button
+      type="button"
+      class="review inbox"
+      [class.active]="view.target()?.kind === 'inbox'"
+      [attr.aria-label]="inbox.pending() ? 'Inbox, ' + inbox.pending() + ' to process' : 'Inbox'"
+      (click)="view.openInbox()"
+    >
+      <app-icon name="tray" [size]="16" />
+      <span>Inbox</span>
+      @if (inbox.pending()) {
+        <span class="badge" [class.busy]="inbox.processing()" aria-hidden="true">
+          {{ cap(inbox.pending()) }}
+        </span>
+      }
+    </button>
+
     @if (review.count() > 0) {
       <button
         type="button"
@@ -51,11 +68,7 @@ const BADGE_CAP = 99;
 
     <div class="heading" (contextmenu)="openHeaderMenu($event)">
       <span class="eyebrow">Folders</span>
-      <app-icon-button
-        icon="plus"
-        label="New note or folder"
-        (pressed)="openNewMenu($event)"
-      />
+      <app-icon-button icon="plus" label="New note or folder" (pressed)="openNewMenu($event)" />
     </div>
 
     <app-folder-tree />
@@ -136,6 +149,12 @@ const BADGE_CAP = 99;
       font-weight: 600;
       text-align: left;
       cursor: pointer;
+    }
+    .inbox {
+      color: var(--color-ink);
+    }
+    .badge.busy {
+      animation: pulse 1.2s ease-in-out infinite;
     }
     .review span:nth-of-type(1) {
       flex: 1;
@@ -224,6 +243,7 @@ export class Sidebar {
   protected readonly ui = inject(UiStore);
   protected readonly view = inject(ViewStore);
   protected readonly review = inject(ReviewStore);
+  protected readonly inbox = inject(InboxStore);
   protected readonly index = inject(IndexStore);
   private readonly tree = inject(TreeStore);
   private readonly menus = inject(MenuStore);
@@ -232,7 +252,10 @@ export class Sidebar {
 
   /** Capped at 99+; the exact count is in the accessible name. */
   protected badge(): string {
-    const count = this.review.count();
+    return this.cap(this.review.count());
+  }
+
+  protected cap(count: number): string {
     return count > BADGE_CAP ? BADGE_CAP + '+' : String(count);
   }
 

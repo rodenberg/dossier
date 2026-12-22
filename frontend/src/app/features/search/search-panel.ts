@@ -14,14 +14,14 @@ import { Icon } from '@shared/icon';
 const SEARCH_DELAY_MILLISECONDS = 120;
 const NO_FILTERS: Filters = {
   projects: [],
-  companies: [],
+  entities: [],
   tags: [],
   personal: '',
   types: [],
   folder: '',
 };
 
-type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
+type FilterGroup = 'projects' | 'entities' | 'tags' | 'types';
 
 /**
  * Search. The whole field is the target of ⌘K. An empty query shows the
@@ -370,7 +370,7 @@ export class SearchPanel {
   protected readonly highlighted = signal(0);
   protected readonly groups: { key: FilterGroup; label: string }[] = [
     { key: 'projects', label: 'Project' },
-    { key: 'companies', label: 'Company' },
+    { key: 'entities', label: 'Entity' },
     { key: 'tags', label: 'Tag' },
     { key: 'types', label: 'File type' },
   ];
@@ -381,7 +381,7 @@ export class SearchPanel {
     const filters = this.filters();
     return (
       (filters.projects?.length ?? 0) +
-      (filters.companies?.length ?? 0) +
+      (filters.entities?.length ?? 0) +
       (filters.tags?.length ?? 0) +
       (filters.types?.length ?? 0) +
       (filters.personal ? 1 : 0) +

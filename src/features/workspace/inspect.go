@@ -101,7 +101,7 @@ type ProjectCandidate struct {
 	Problem string `json:"problem"`
 }
 
-// OrgCandidate is an org note setup offers to import as a company.
+// OrgCandidate is an org note setup offers to import as an entity.
 type OrgCandidate struct {
 	Key  string `json:"key"`
 	Name string `json:"name"`

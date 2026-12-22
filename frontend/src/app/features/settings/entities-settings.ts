@@ -1,6 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject, signal } from '@angular/core';
-import type { Company } from '@backend/domain';
+import type { Entity } from '@backend/domain';
 import { Service as Catalog } from '@backend/features/catalog';
 import { CatalogStore } from '@core/catalog-store';
 import { ConfirmationStore } from '@core/confirmation-store';
@@ -26,19 +26,19 @@ interface Draft {
 }
 
 /**
- * Companies: a flat list. PPFA, CX and Personal are ordinary records. The
- * key is a stable slug for links; renaming a company never renames an org
+ * Entities: a flat list. PPFA, CX and Personal are ordinary records. The
+ * key is a stable slug for links; renaming an entity never renames an org
  * note. The default applies to future projects only.
  */
 @Component({
-  selector: 'app-companies-settings',
+  selector: 'app-entities-settings',
   imports: [Icon, IconUpload, ProjectTile, SwatchPicker, NgTemplateOutlet],
   template: `
     <div class="row">
       <input
         class="field grow"
-        placeholder="Search companies"
-        aria-label="Search companies"
+        placeholder="Search entities"
+        aria-label="Search entities"
         [value]="query()"
         (input)="query.set($any($event.target).value)"
       />
@@ -48,47 +48,47 @@ interface Draft {
         [disabled]="!workspace.writable()"
         (click)="add()"
       >
-        <app-icon name="plus" [size]="14" /> Add company
+        <app-icon name="plus" [size]="14" /> Add entity
       </button>
     </div>
     <div class="card">
       <ul class="list">
-        @for (company of visible(); track company.id) {
+        @for (entity of visible(); track entity.id) {
           <li>
             <div class="item">
               <app-project-tile
-                [initial]="company.name.charAt(0).toUpperCase()"
-                [color]="company.color"
-                [iconAddress]="company.iconAddress"
+                [initial]="entity.name.charAt(0).toUpperCase()"
+                [color]="entity.color"
+                [iconAddress]="entity.iconAddress"
                 [size]="22"
               />
-              <span class="name">{{ company.name }}</span>
-              @if (company.isDefault) {
+              <span class="name">{{ entity.name }}</span>
+              @if (entity.isDefault) {
                 <span class="badge">Default</span>
               }
-              @if (company.archived) {
+              @if (entity.archived) {
                 <span class="count">Archived</span>
               }
               <span class="count">{{
-                company.usageCount === 1 ? '1 project' : company.usageCount + ' projects'
+                entity.usageCount === 1 ? '1 project' : entity.usageCount + ' projects'
               }}</span>
               <button
                 type="button"
                 class="button small"
-                [attr.aria-expanded]="draft()?.id === company.id"
-                (click)="edit(company)"
+                [attr.aria-expanded]="draft()?.id === entity.id"
+                (click)="edit(entity)"
               >
                 Edit
               </button>
             </div>
-            @if (draft()?.id === company.id) {
+            @if (draft()?.id === entity.id) {
               <ng-container *ngTemplateOutlet="form" />
             }
           </li>
         } @empty {
           <li class="item">
             <span class="hint">{{
-              query() ? 'No company matches.' : 'No companies yet. Projects can stay unassigned.'
+              query() ? 'No entity matches.' : 'No entities yet. Projects can stay unassigned.'
             }}</span>
           </li>
         }
@@ -103,18 +103,18 @@ interface Draft {
         <div class="form">
           <div class="two">
             <div>
-              <label class="label" for="company-name">Name</label>
+              <label class="label" for="entity-name">Name</label>
               <input
-                id="company-name"
+                id="entity-name"
                 class="field"
                 [value]="current.name"
                 (input)="patch({ name: $any($event.target).value })"
               />
             </div>
             <div>
-              <label class="label" for="company-key">Key for links</label>
+              <label class="label" for="entity-key">Key for links</label>
               <input
-                id="company-key"
+                id="entity-key"
                 class="field"
                 placeholder="from the name"
                 [value]="current.orgKey"
@@ -185,7 +185,7 @@ interface Draft {
   `,
   styleUrl: './settings-card.css',
 })
-export class CompaniesSettings {
+export class EntitiesSettings {
   protected readonly catalog = inject(CatalogStore);
   protected readonly workspace = inject(WorkspaceStore);
   private readonly toasts = inject(ToastStore);
@@ -198,8 +198,8 @@ export class CompaniesSettings {
   protected readonly visible = computed(() => {
     const needle = this.query().trim().toLocaleLowerCase();
     return this.catalog
-      .companies()
-      .filter((company) => needle === '' || company.name.toLocaleLowerCase().includes(needle));
+      .entities()
+      .filter((entity) => needle === '' || entity.name.toLocaleLowerCase().includes(needle));
   });
 
   constructor() {
@@ -222,9 +222,9 @@ export class CompaniesSettings {
     });
   }
 
-  protected edit(company: Company): void {
+  protected edit(entity: Entity): void {
     this.failure.set('');
-    this.draft.set(this.draft()?.id === company.id ? undefined : { ...company });
+    this.draft.set(this.draft()?.id === entity.id ? undefined : { ...entity });
   }
 
   protected patch(change: Partial<Draft>): void {
@@ -239,7 +239,7 @@ export class CompaniesSettings {
     this.busy.set(true);
     this.failure.set('');
     try {
-      await Catalog.SaveCompany(this.workspace.mutation(draft.revision), {
+      await Catalog.SaveEntity(this.workspace.mutation(draft.revision), {
         id: draft.id,
         name: draft.name,
         orgKey: draft.orgKey,
@@ -258,7 +258,7 @@ export class CompaniesSettings {
 
   protected async archive(draft: Draft): Promise<void> {
     try {
-      await Catalog.ArchiveCompany(this.workspace.mutation(), draft.id, !draft.archived);
+      await Catalog.ArchiveEntity(this.workspace.mutation(), draft.id, !draft.archived);
       this.draft.set(undefined);
       await this.catalog.reload();
     } catch (error) {
@@ -266,13 +266,13 @@ export class CompaniesSettings {
     }
   }
 
-  /** A company with projects is archived or its projects are reassigned first. */
+  /** An entity with projects is archived or its projects are reassigned first. */
   protected async remove(draft: Draft): Promise<void> {
     let reassignTo = '';
     if (draft.usageCount > 0) {
       const choice = await this.confirmations.choose({
         title: `"${draft.name}" still has projects`,
-        message: `${draft.usageCount === 1 ? '1 project belongs' : draft.usageCount + ' projects belong'} to this company. Archive it to keep them as they are, or delete it and leave them unassigned.`,
+        message: `${draft.usageCount === 1 ? '1 project belongs' : draft.usageCount + ' projects belong'} to this entity. Archive it to keep them as they are, or delete it and leave them unassigned.`,
         confirmLabel: 'Delete and unassign',
         alternativeLabel: 'Archive instead',
         tone: 'danger',
@@ -288,7 +288,7 @@ export class CompaniesSettings {
     } else if (
       !(await this.confirmations.ask({
         title: `Delete "${draft.name}"?`,
-        message: 'No project uses this company.',
+        message: 'No project uses this entity.',
         confirmLabel: 'Delete',
         tone: 'danger',
       }))
@@ -297,7 +297,7 @@ export class CompaniesSettings {
     }
     this.busy.set(true);
     try {
-      await Catalog.DeleteCompany(this.workspace.mutation(), draft.id, reassignTo);
+      await Catalog.DeleteEntity(this.workspace.mutation(), draft.id, reassignTo);
       this.draft.set(undefined);
       await this.catalog.reload();
       this.toasts.show('Deleted ' + draft.name, 'success');

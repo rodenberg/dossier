@@ -230,7 +230,7 @@ type SetupRequest struct {
 	DatabaseName string `json:"databaseName"`
 	// Projects are the candidate paths left selected in the checklist.
 	Projects []string `json:"projects"`
-	// Orgs are the org note keys to import as companies.
+	// Orgs are the org note keys to import as entities.
 	Orgs []string `json:"orgs"`
 	// Patterns are the reviewed exclusions; nil keeps the defaults.
 	Patterns []string `json:"patterns"`
@@ -370,7 +370,6 @@ func (service *Service) Initialize(request SetupRequest) (State, error) {
 		session.SettingIgnorePatterns: preview.Patterns,
 		session.SettingPDFMarkdown:    session.DefaultPDFMarkdown,
 		session.SettingAutoFile:       session.DefaultAutoFile,
-		session.SettingShowInbox:      session.DefaultShowInbox,
 	}
 	for key, value := range settings {
 		if err := preferences.SetJSON(next.Settings, key, value); err != nil {
@@ -516,7 +515,7 @@ func (service *Service) openOwned(root string, preview Preview) (*session.Sessio
 
 // openReadOnly builds a throwaway catalog outside the dossier and opens
 // the folder for browsing and search. An owned snapshot seeds it, so
-// projects, companies and tags show.
+// projects, entities and tags show.
 func (service *Service) openReadOnly(root string, preview Preview, reason string) (State, error) {
 	digest := sha256.Sum256([]byte(root))
 	workspaceID := readOnlyPrefix + hex.EncodeToString(digest[:workspaceIDHashSize])

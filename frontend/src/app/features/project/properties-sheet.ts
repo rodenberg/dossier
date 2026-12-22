@@ -51,10 +51,18 @@ import { ProjectForm } from './project-form';
             <app-project-form #form [existing]="current" />
           </div>
           @if (!preview() && workspace.writable() && !current.detached) {
-            <button type="button" class="button" [disabled]="busy() || form.dirty()" (click)="homepage(current)">
+            <button
+              type="button"
+              class="button"
+              [disabled]="busy() || form.dirty()"
+              (click)="homepage(current)"
+            >
               Review Dataview homepage…
             </button>
-            <p class="muted">Use saved properties to update the homepage for Obsidian. {{ form.dirty() ? 'Save your edits first.' : '' }}</p>
+            <p class="muted">
+              Use saved properties to update the homepage for Obsidian.
+              {{ form.dirty() ? 'Save your edits first.' : '' }}
+            </p>
           }
           @if (preview()) {
             <section class="review">
@@ -369,12 +377,19 @@ export class PropertiesSheet {
       const confirmed = await this.confirmations.ask({
         title: 'Update the homepage for Dataview?',
         message: 'Only ' + preview.path + ' will change. The note body and tags stay in place.',
-        details: preview.changes.map(change => change.field + ' · ' + (change.from || 'Unset') + ' → ' + (change.to || 'Remove')),
+        details: preview.changes.map(
+          (change) =>
+            change.field + ' · ' + (change.from || 'Unset') + ' → ' + (change.to || 'Remove'),
+        ),
         confirmLabel: 'Update homepage',
         tone: 'primary',
       });
       if (!confirmed || sequence !== this.workspace.sequence()) return;
-      await Catalog.UpdateHomepage(this.workspace.mutation(preview.revision), project.id, preview.token);
+      await Catalog.UpdateHomepage(
+        this.workspace.mutation(preview.revision),
+        project.id,
+        preview.token,
+      );
       void this.view.reloadInPlace(true);
       this.toasts.show('Updated ' + preview.path, 'success');
     } catch (error) {

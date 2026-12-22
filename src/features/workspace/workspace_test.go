@@ -348,20 +348,20 @@ func execute(t *testing.T, connection *sql.DB, query string, arguments ...any) {
 	}
 }
 
-func insertCompany(t *testing.T, connection *sql.DB, name string) {
+func insertEntity(t *testing.T, connection *sql.DB, name string) {
 	t.Helper()
-	execute(t, connection, `INSERT INTO companies (id, org_key, name, name_key, color) VALUES (?, ?, ?, ?, ?)`,
+	execute(t, connection, `INSERT INTO entities (id, org_key, name, name_key, color) VALUES (?, ?, ?, ?, ?)`,
 		domain.NewIdentifier(), sidecar.OrgKey(name), name, pathkeys.NameKey(name), defaultColor)
 }
 
-func companyCount(t *testing.T, connection *sql.DB, name string) int {
+func entityCount(t *testing.T, connection *sql.DB, name string) int {
 	t.Helper()
-	return count(t, connection, `SELECT COUNT(*) FROM companies WHERE name = ?`, name)
+	return count(t, connection, `SELECT COUNT(*) FROM entities WHERE name = ?`, name)
 }
 
 // otherWriterSnapshot builds the snapshot another Mac would publish: the
 // published catalog with a change of its own and the next generation.
-func otherWriterSnapshot(t *testing.T, published string, companyName string) string {
+func otherWriterSnapshot(t *testing.T, published string, entityName string) string {
 	t.Helper()
 	snapshot := filepath.Join(t.TempDir(), "other-writer.db")
 	copyTo(t, published, snapshot)
@@ -369,7 +369,7 @@ func otherWriterSnapshot(t *testing.T, published string, companyName string) str
 	if err != nil {
 		t.Fatalf("opening the other writer's snapshot: %v", err)
 	}
-	insertCompany(t, connection, companyName)
+	insertEntity(t, connection, entityName)
 	execute(t, connection, `UPDATE workspace SET generation = generation + 1, writer_id = ?`, "another-mac")
 	if err := connection.Close(); err != nil {
 		t.Fatalf("closing the other writer's snapshot: %v", err)
@@ -563,7 +563,7 @@ func TestA02ForeignDatabasesAreNeverTouched(t *testing.T) {
 	}
 
 	// Ordinary work, a clean quit and the next launches leave them alone too.
-	insertCompany(t, application.current().Catalog, "PPFA")
+	insertEntity(t, application.current().Catalog, "PPFA")
 	if _, err := application.PublishSnapshot(); err != nil {
 		t.Fatalf("publishing: %v", err)
 	}
@@ -1203,7 +1203,7 @@ func TestInitializeStoresReviewedRulesAsRelativeSettings(t *testing.T) {
 	if !reflect.DeepEqual(session.LoadPatterns(current.Settings), patterns) {
 		t.Errorf("stored patterns are %q, want %q", session.LoadPatterns(current.Settings), patterns)
 	}
-	if !current.PDFMarkdown() || !current.AutoFile() || current.Rules().Configuration().ShowInbox {
+	if !current.PDFMarkdown() || !current.AutoFile() {
 		t.Errorf("automation defaults are not PDF notes on, auto-file on, inbox hidden")
 	}
 	if current.Rules().Eligible("work/Alpha/drafts", true) || !current.Rules().Eligible("work/Alpha/index.md", false) {
@@ -1273,9 +1273,6 @@ func TestOpenReadOnlyWritesNothing(t *testing.T) {
 		if _, err := application.UpdatePaths(mutation, session.Paths{Projects: "orgs", Inbox: "_inbox"}); !failures.Is(err, failures.KindReadOnly) {
 			t.Errorf("updating paths gave %v, want read-only", err)
 		}
-		if err := application.SetShowInbox(mutation, true); !failures.Is(err, failures.KindReadOnly) {
-			t.Errorf("showing the inbox gave %v, want read-only", err)
-		}
 		if _, err := application.PublishSnapshot(); !failures.Is(err, failures.KindReadOnly) {
 			t.Errorf("publishing gave %v, want read-only", err)
 		}
@@ -1300,7 +1297,7 @@ func TestOpenReadOnlyWritesNothing(t *testing.T) {
 		root := newRoot(t)
 		writer := newTestDevice(t).launch()
 		writerState := writer.setUp(root)
-		insertCompany(t, writer.current().Catalog, "PPFA")
+		insertEntity(t, writer.current().Catalog, "PPFA")
 		if _, err := writer.PublishSnapshot(); err != nil {
 			t.Fatalf("publishing: %v", err)
 		}
@@ -1318,7 +1315,7 @@ func TestOpenReadOnlyWritesNothing(t *testing.T) {
 		if state.WorkspaceID == writerState.WorkspaceID {
 			t.Errorf("the read-only catalog shares the working copy identifier of the writer")
 		}
-		if companyCount(t, reader.current().Catalog, "PPFA") != 1 {
+		if entityCount(t, reader.current().Catalog, "PPFA") != 1 {
 			t.Errorf("the published catalog did not seed the read-only one")
 		}
 		if state.Paths.Projects != "projects" || state.Paths.Inbox != "inbox" {
@@ -1421,8 +1418,8 @@ type divergedDossier struct {
 }
 
 const (
-	localCompany = "This Mac Company"
-	otherCompany = "Other Mac Company"
+	localEntity = "This Mac Entity"
+	otherEntity = "Other Mac Entity"
 )
 
 func newDivergedDossier(t *testing.T) *divergedDossier {
@@ -1432,8 +1429,8 @@ func newDivergedDossier(t *testing.T) *divergedDossier {
 	state := diverged.application.setUp(diverged.root)
 	diverged.rootFile = filepath.Join(diverged.root, state.DatabaseName)
 
-	other := otherWriterSnapshot(t, diverged.rootFile, otherCompany)
-	insertCompany(t, diverged.application.current().Catalog, localCompany)
+	other := otherWriterSnapshot(t, diverged.rootFile, otherEntity)
+	insertEntity(t, diverged.application.current().Catalog, localEntity)
 	arriveInFolder(t, other, diverged.rootFile)
 	diverged.arrived = stateOf(t, diverged.rootFile)
 	diverged.application.events.Reset()
@@ -1452,12 +1449,12 @@ func (diverged *divergedDossier) assertFolderKeepsOtherVersion(t *testing.T, ste
 	}
 }
 
-func assertOnlyCompany(t *testing.T, label string, connection *sql.DB, present string, absent string) {
+func assertOnlyEntity(t *testing.T, label string, connection *sql.DB, present string, absent string) {
 	t.Helper()
-	if companyCount(t, connection, present) != 1 {
+	if entityCount(t, connection, present) != 1 {
 		t.Errorf("%s lacks %q", label, present)
 	}
-	if companyCount(t, connection, absent) != 0 {
+	if entityCount(t, connection, absent) != 0 {
 		t.Errorf("%s holds %q: the two versions were merged", label, absent)
 	}
 }
@@ -1486,7 +1483,7 @@ func TestA16DivergedSnapshotPausesPublication(t *testing.T) {
 			t.Errorf("publishing again gave %v, want still paused", err)
 		}
 		diverged.assertFolderKeepsOtherVersion(t, "the second refused publication")
-		assertOnlyCompany(t, "the working catalog", application.current().Catalog, localCompany, otherCompany)
+		assertOnlyEntity(t, "the working catalog", application.current().Catalog, localEntity, otherEntity)
 
 		if _, err := application.ResolvePublication(application.mutation(), "newest"); !failures.Is(err, failures.KindInvalidInput) {
 			t.Errorf("an unknown choice gave %v, want invalid input", err)
@@ -1511,7 +1508,7 @@ func TestA16DivergedSnapshotPausesPublication(t *testing.T) {
 		if state.Publication.State != PublicationCurrent {
 			t.Errorf("publication is %+v after the choice, want current", state.Publication)
 		}
-		assertOnlyCompany(t, "the database in the folder", openCopy(t, diverged.rootFile), localCompany, otherCompany)
+		assertOnlyEntity(t, "the database in the folder", openCopy(t, diverged.rootFile), localEntity, otherEntity)
 		kept := backupsNamed(t, application.current(), "folder-version-")
 		if len(kept) != 1 {
 			t.Fatalf("the folder version was kept as %q, want one backup", kept)
@@ -1519,7 +1516,7 @@ func TestA16DivergedSnapshotPausesPublication(t *testing.T) {
 		if digest := fileDigest(t, kept[0]); digest != diverged.arrived.digest {
 			t.Errorf("the kept folder version is not the one that was in the folder")
 		}
-		assertOnlyCompany(t, "the kept folder version", openCopy(t, kept[0]), otherCompany, localCompany)
+		assertOnlyEntity(t, "the kept folder version", openCopy(t, kept[0]), otherEntity, localEntity)
 		if _, err := application.PublishSnapshot(); err != nil {
 			t.Errorf("publishing after the choice: %v", err)
 		}
@@ -1540,13 +1537,13 @@ func TestA16DivergedSnapshotPausesPublication(t *testing.T) {
 		if !state.Open || state.WorkspaceID != workspaceID || state.Publication.State != PublicationCurrent {
 			t.Errorf("state is %+v, want the same dossier open and published", state)
 		}
-		assertOnlyCompany(t, "the working catalog", application.current().Catalog, otherCompany, localCompany)
-		assertOnlyCompany(t, "the database in the folder", openCopy(t, diverged.rootFile), otherCompany, localCompany)
+		assertOnlyEntity(t, "the working catalog", application.current().Catalog, otherEntity, localEntity)
+		assertOnlyEntity(t, "the database in the folder", openCopy(t, diverged.rootFile), otherEntity, localEntity)
 		kept := backupsNamed(t, application.current(), "local-version-")
 		if len(kept) != 1 {
 			t.Fatalf("the local version was kept as %q, want one backup", kept)
 		}
-		assertOnlyCompany(t, "the kept local version", openCopy(t, kept[0]), localCompany, otherCompany)
+		assertOnlyEntity(t, "the kept local version", openCopy(t, kept[0]), localEntity, otherEntity)
 		if err := database.Verify(kept[0]); err != nil {
 			t.Errorf("the kept local version does not verify: %v", err)
 		}
@@ -1559,8 +1556,8 @@ func TestA16DivergedSnapshotPausesPublication(t *testing.T) {
 		state := application.setUp(root)
 		rootFile := filepath.Join(root, state.DatabaseName)
 		conflicted := filepath.Join(root, conflictedCopyName)
-		arriveInFolder(t, otherWriterSnapshot(t, rootFile, otherCompany), conflicted)
-		insertCompany(t, application.current().Catalog, localCompany)
+		arriveInFolder(t, otherWriterSnapshot(t, rootFile, otherEntity), conflicted)
+		insertEntity(t, application.current().Catalog, localEntity)
 		published, conflictedState := stateOf(t, rootFile), stateOf(t, conflicted)
 
 		publication, err := application.PublishSnapshot()
@@ -1587,7 +1584,7 @@ func TestA16DivergedSnapshotPausesPublication(t *testing.T) {
 		if len(shelved) != 1 || fileDigest(t, shelved[0]) != conflictedState.digest {
 			t.Errorf("the conflicted copy was shelved as %q, want its exact bytes kept", shelved)
 		}
-		assertOnlyCompany(t, "the database in the folder", openCopy(t, rootFile), localCompany, otherCompany)
+		assertOnlyEntity(t, "the database in the folder", openCopy(t, rootFile), localEntity, otherEntity)
 		if len(backupsNamed(t, application.current(), "folder-version-")) != 1 {
 			t.Errorf("the version that was in the folder was not kept")
 		}
@@ -1608,7 +1605,7 @@ func TestA16DivergedSnapshotPausesPublication(t *testing.T) {
 		if state.Mode != string(session.ModeReadWrite) || state.Publication.State != PublicationPaused || state.Publication.Message == "" {
 			t.Errorf("state is %+v, want the dossier open with publication paused", state)
 		}
-		assertOnlyCompany(t, "the working catalog", relaunched.current().Catalog, localCompany, otherCompany)
+		assertOnlyEntity(t, "the working catalog", relaunched.current().Catalog, localEntity, otherEntity)
 		if _, err := relaunched.PublishSnapshot(); !failures.Is(err, failures.KindPublicationPaused) {
 			t.Errorf("publishing gave %v, want paused", err)
 		}
@@ -1623,7 +1620,7 @@ func TestMissingKnownDatabasePausesPublication(t *testing.T) {
 		application := device.launch()
 		state := application.setUp(root)
 		rootFile := filepath.Join(root, state.DatabaseName)
-		insertCompany(t, application.current().Catalog, localCompany)
+		insertEntity(t, application.current().Catalog, localEntity)
 		if err := os.Remove(rootFile); err != nil {
 			t.Fatalf("removing the published database: %v", err)
 		}
@@ -1639,7 +1636,7 @@ func TestMissingKnownDatabasePausesPublication(t *testing.T) {
 		if err != nil || resolved.Publication.State != PublicationCurrent {
 			t.Fatalf("publishing this Mac's copy gave %+v (%v)", resolved.Publication, err)
 		}
-		if companyCount(t, openCopy(t, rootFile), localCompany) != 1 {
+		if entityCount(t, openCopy(t, rootFile), localEntity) != 1 {
 			t.Errorf("the database put back in the folder is not this Mac's copy")
 		}
 	})
@@ -1662,7 +1659,7 @@ func TestMissingKnownDatabasePausesPublication(t *testing.T) {
 		if reopened.Publication.State != PublicationPaused {
 			t.Errorf("publication is %+v, want paused because the database is missing", reopened.Publication)
 		}
-		if companyCount(t, relaunched.current().Catalog, localCompany) != 1 {
+		if entityCount(t, relaunched.current().Catalog, localEntity) != 1 {
 			t.Errorf("the local working copy was not kept in use")
 		}
 		if exists(rootFile) {
@@ -1676,14 +1673,14 @@ func TestStartupRestoresNewerSnapshotWhenClean(t *testing.T) {
 	root := newRoot(t)
 	application := device.launch()
 	state := application.setUp(root)
-	insertCompany(t, application.current().Catalog, localCompany)
+	insertEntity(t, application.current().Catalog, localEntity)
 	if _, err := application.PublishSnapshot(); err != nil {
 		t.Fatalf("publishing: %v", err)
 	}
 	application.Shutdown()
 
 	rootFile := filepath.Join(root, state.DatabaseName)
-	arriveInFolder(t, otherWriterSnapshot(t, rootFile, otherCompany), rootFile)
+	arriveInFolder(t, otherWriterSnapshot(t, rootFile, otherEntity), rootFile)
 	arrived := stateOf(t, rootFile)
 
 	relaunched := device.launch()
@@ -1699,7 +1696,7 @@ func TestStartupRestoresNewerSnapshotWhenClean(t *testing.T) {
 		t.Errorf("the known generation is %d, want %d", reopened.Publication.Generation, publishedGenerations)
 	}
 	catalog := relaunched.current().Catalog
-	if companyCount(t, catalog, otherCompany) != 1 || companyCount(t, catalog, localCompany) != 1 {
+	if entityCount(t, catalog, otherEntity) != 1 || entityCount(t, catalog, localEntity) != 1 {
 		t.Errorf("the newer snapshot was not taken as the working catalog")
 	}
 	if !stateOf(t, rootFile).same(arrived) {
@@ -1709,7 +1706,7 @@ func TestStartupRestoresNewerSnapshotWhenClean(t *testing.T) {
 	if !exists(kept) {
 		t.Fatalf("the previous working catalog was not kept before the restore")
 	}
-	if companyCount(t, openCopy(t, kept), otherCompany) != 0 {
+	if entityCount(t, openCopy(t, kept), otherEntity) != 0 {
 		t.Errorf("the kept working catalog is not the one from before the restore")
 	}
 	if _, err := relaunched.PublishSnapshot(); err != nil {
@@ -1717,14 +1714,14 @@ func TestStartupRestoresNewerSnapshotWhenClean(t *testing.T) {
 	}
 }
 
-// publishedDossier sets up a dossier with one company, publishes it and
+// publishedDossier sets up a dossier with one entity, publishes it and
 // quits, leaving a clean working copy on the device.
 func publishedDossier(t *testing.T) (device *testDevice, root string, rootFile string) {
 	t.Helper()
 	device, root = newTestDevice(t), newRoot(t)
 	application := device.launch()
 	state := application.setUp(root)
-	insertCompany(t, application.current().Catalog, localCompany)
+	insertEntity(t, application.current().Catalog, localEntity)
 	if _, err := application.PublishSnapshot(); err != nil {
 		t.Fatalf("publishing: %v", err)
 	}
@@ -1777,7 +1774,7 @@ func TestDamagedSnapshotKeepsLocalCopyInUse(t *testing.T) {
 	if reopened.Mode != string(session.ModeReadWrite) || reopened.Publication.State != PublicationPaused || reopened.Publication.Message == "" {
 		t.Errorf("state is %+v, want the dossier open with publication paused", reopened)
 	}
-	if companyCount(t, relaunched.current().Catalog, localCompany) != 1 {
+	if entityCount(t, relaunched.current().Catalog, localEntity) != 1 {
 		t.Errorf("the local working copy was not kept in use")
 	}
 	if _, err := relaunched.PublishSnapshot(); !failures.Is(err, failures.KindPublicationPaused) {
@@ -1796,7 +1793,7 @@ func TestDamagedSnapshotKeepsLocalCopyInUse(t *testing.T) {
 	if len(kept) != 1 || fileDigest(t, kept[0]) != damaged.digest {
 		t.Errorf("the damaged folder version was kept as %q, want its exact bytes", kept)
 	}
-	if companyCount(t, openCopy(t, rootFile), localCompany) != 1 {
+	if entityCount(t, openCopy(t, rootFile), localEntity) != 1 {
 		t.Errorf("the database in the folder is not this Mac's copy after the choice")
 	}
 }
@@ -1851,7 +1848,7 @@ func TestPublishKeepsRollingBackups(t *testing.T) {
 
 	generation := state.Publication.Generation
 	for publication := 0; publication < extraPublications; publication++ {
-		insertCompany(t, current.Catalog, "Company "+string(rune('A'+publication)))
+		insertEntity(t, current.Catalog, "Entity "+string(rune('A'+publication)))
 		published, err := application.PublishSnapshot()
 		if err != nil {
 			t.Fatalf("publication %d: %v", publication+1, err)
@@ -1932,7 +1929,7 @@ func TestRequestedPublicationIsCoalesced(t *testing.T) {
 
 	// A burst of catalog mutations asks for one snapshot, a little later.
 	for request := 0; request < requests; request++ {
-		insertCompany(t, application.current().Catalog, "Company "+string(rune('A'+request)))
+		insertEntity(t, application.current().Catalog, "Entity "+string(rune('A'+request)))
 		application.RequestPublish(true)
 	}
 	if pending := application.Publication(); pending.State != PublicationPending || pending.Generation != state.Publication.Generation {
@@ -1950,8 +1947,8 @@ func TestRequestedPublicationIsCoalesced(t *testing.T) {
 	if settled.State != PublicationCurrent || settled.Generation != state.Publication.Generation+1 {
 		t.Fatalf("publication after the burst is %+v, want one new generation", settled)
 	}
-	if found := count(t, openCopy(t, rootFile), `SELECT COUNT(*) FROM companies`); found != requests {
-		t.Errorf("the database in the folder holds %d companies, want %d", found, requests)
+	if found := count(t, openCopy(t, rootFile), `SELECT COUNT(*) FROM entities`); found != requests+1 {
+		t.Errorf("the database in the folder holds %d entities, want %d and Personal", found, requests)
 	}
 	states := []string{}
 	for _, event := range application.events.Named(domain.EventPublicationChanged) {
@@ -1965,8 +1962,8 @@ func TestRequestedPublicationIsCoalesced(t *testing.T) {
 
 func TestRestoreBackupKeepsUnusedCatalogRecords(t *testing.T) {
 	const (
-		unusedTag       = "someday"
-		unlinkedCompany = "Dormant Company"
+		unusedTag      = "someday"
+		unlinkedEntity = "Dormant Entity"
 	)
 	device := newTestDevice(t)
 	root := newRoot(t)
@@ -1978,14 +1975,15 @@ func TestRestoreBackupKeepsUnusedCatalogRecords(t *testing.T) {
 
 	// Records no file or sidecar mentions: only a catalog backup has them.
 	execute(t, catalog, `INSERT INTO tags (id, key, label, color) VALUES (?, ?, ?, ?)`, domain.NewIdentifier(), unusedTag, "Someday", defaultColor)
-	insertCompany(t, catalog, unlinkedCompany)
-	execute(t, catalog, `UPDATE companies SET is_default = 1 WHERE name = ?`, unlinkedCompany)
+	insertEntity(t, catalog, unlinkedEntity)
+	execute(t, catalog, `UPDATE entities SET is_default = 0`)
+	execute(t, catalog, `UPDATE entities SET is_default = 1 WHERE name = ?`, unlinkedEntity)
 	withRecords, err := application.PublishSnapshot()
 	if err != nil {
 		t.Fatalf("publishing: %v", err)
 	}
 	execute(t, catalog, `DELETE FROM tags`)
-	execute(t, catalog, `DELETE FROM companies`)
+	execute(t, catalog, `DELETE FROM entities`)
 	withoutRecords, err := application.PublishSnapshot()
 	if err != nil {
 		t.Fatalf("publishing: %v", err)
@@ -2061,8 +2059,8 @@ func TestRestoreBackupKeepsUnusedCatalogRecords(t *testing.T) {
 	if count(t, restoredCatalog, `SELECT COUNT(*) FROM tags WHERE key = ?`, unusedTag) != 1 {
 		t.Errorf("the unused tag did not come back")
 	}
-	if count(t, restoredCatalog, `SELECT COUNT(*) FROM companies WHERE name = ? AND is_default = 1`, unlinkedCompany) != 1 {
-		t.Errorf("the unlinked default company did not come back")
+	if count(t, restoredCatalog, `SELECT COUNT(*) FROM entities WHERE name = ? AND is_default = 1`, unlinkedEntity) != 1 {
+		t.Errorf("the unlinked default entity did not come back")
 	}
 
 	// The restored catalog is published as a new generation; nothing that
@@ -2505,9 +2503,6 @@ func TestA19SwitchKeepsPreferencesScoped(t *testing.T) {
 	if _, err := application.UpdateRules(application.mutation(), patternsText("first-only")); err != nil {
 		t.Fatalf("updating the rules of the first dossier: %v", err)
 	}
-	if err := application.SetShowInbox(application.mutation(), true); err != nil {
-		t.Fatalf("showing the inbox of the first dossier: %v", err)
-	}
 	if err := device.store.For(first.WorkspaceID).Set(layoutKey, "400"); err != nil {
 		t.Fatalf("saving a layout preference: %v", err)
 	}
@@ -2545,14 +2540,14 @@ func TestA19SwitchKeepsPreferencesScoped(t *testing.T) {
 	if !reflect.DeepEqual(session.LoadPatterns(secondSession.Settings), visibility.DefaultPatterns()) {
 		t.Errorf("the second dossier has patterns %q, want the defaults", session.LoadPatterns(secondSession.Settings))
 	}
-	if secondSession.Rules().Configuration().ShowInbox || !secondSession.Rules().Eligible("first-only", true) {
+	if !secondSession.Rules().Eligible("first-only", true) {
 		t.Errorf("the rules of the first dossier leaked into the second")
 	}
 	// The flush on switch put the first dossier's settings in its folder.
 	firstPublished := preferences.NewCatalogStore(openCopy(t, filepath.Join(firstRoot, first.DatabaseName)))
 	publishedPatterns := []string{}
 	preferences.JSON(firstPublished, session.SettingIgnorePatterns, &publishedPatterns)
-	if !reflect.DeepEqual(publishedPatterns, append(visibility.DefaultPatterns(), "first-only")) || !preferences.Bool(firstPublished, session.SettingShowInbox, false) {
+	if !reflect.DeepEqual(publishedPatterns, append(visibility.DefaultPatterns(), "first-only")) {
 		t.Errorf("the first dossier's folder holds patterns %q", publishedPatterns)
 	}
 	for _, store := range []preferences.Store{firstPublished, secondSession.Settings} {
@@ -2594,7 +2589,7 @@ func TestA19SwitchKeepsPreferencesScoped(t *testing.T) {
 		t.Errorf("switching back opened %+v", back)
 	}
 	restored := application.current()
-	if restored.Rules().Eligible("first-only", true) || !restored.Rules().Configuration().ShowInbox {
+	if restored.Rules().Eligible("first-only", true) {
 		t.Errorf("the first dossier lost its rules across the switch")
 	}
 	if recents := application.Recent(); len(recents) != 2 || recents[0].Path != firstRoot {
@@ -2661,7 +2656,7 @@ func TestCloseReturnsToTheChooser(t *testing.T) {
 	root := newRoot(t)
 	application := device.launch()
 	application.setUp(root)
-	insertCompany(t, application.current().Catalog, localCompany)
+	insertEntity(t, application.current().Catalog, localEntity)
 	application.RequestPublish(true)
 	application.events.Reset()
 
@@ -2677,7 +2672,7 @@ func TestCloseReturnsToTheChooser(t *testing.T) {
 		t.Errorf("workspace events are %+v, want one that closes", changes)
 	}
 	// Pending changes were flushed into the folder on the way out.
-	if companyCount(t, openCopy(t, filepath.Join(root, preferredDatabaseName)), localCompany) != 1 {
+	if entityCount(t, openCopy(t, filepath.Join(root, preferredDatabaseName)), localEntity) != 1 {
 		t.Errorf("closing did not publish the pending change")
 	}
 	if _, err := application.PublishSnapshot(); !failures.Is(err, failures.KindNoDossier) {
@@ -2772,7 +2767,7 @@ func TestMissingRootIsReportedNotReplaced(t *testing.T) {
 		away := root + " (unmounted)"
 		application := device.launch()
 		state := application.setUp(root)
-		insertCompany(t, application.current().Catalog, localCompany)
+		insertEntity(t, application.current().Catalog, localEntity)
 		application.RequestPublish(true)
 		if err := os.Rename(root, away); err != nil {
 			t.Fatalf("unmounting: %v", err)
@@ -2802,13 +2797,13 @@ func TestMissingRootIsReportedNotReplaced(t *testing.T) {
 		if reopened.Publication.State != PublicationPending || reopened.Publication.Message != pendingMessage {
 			t.Errorf("publication is %+v, want the pending notice", reopened.Publication)
 		}
-		if companyCount(t, relaunched.current().Catalog, localCompany) != 1 {
+		if entityCount(t, relaunched.current().Catalog, localEntity) != 1 {
 			t.Errorf("the local change was lost while the folder was away")
 		}
 		if published, err := relaunched.PublishSnapshot(); err != nil || published.State != PublicationCurrent {
 			t.Errorf("publishing after the mount came back gave %+v (%v)", published, err)
 		}
-		if companyCount(t, openCopy(t, filepath.Join(root, state.DatabaseName)), localCompany) != 1 {
+		if entityCount(t, openCopy(t, filepath.Join(root, state.DatabaseName)), localEntity) != 1 {
 			t.Errorf("the pending change did not reach the folder")
 		}
 	})

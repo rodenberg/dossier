@@ -14,26 +14,6 @@ export interface Asset {
 }
 
 /**
- * CompanyInput is the detail form of a company.
- */
-export interface CompanyInput {
-    /**
-     * ID is empty for a new company.
-     */
-    "id": string;
-    "name": string;
-
-    /**
-     * OrgKey is the stable slug for links; empty derives it from the name
-     * of a new company and keeps it on an existing one.
-     */
-    "orgKey": string;
-    "color": string;
-    "iconId": string;
-    "isDefault": boolean;
-}
-
-/**
  * Duplicate is a folder whose sidecar carries the identifier of a project
  * enrolled somewhere else: a copied project. It needs an explicit choice.
  */
@@ -42,6 +22,26 @@ export interface Duplicate {
     "projectId": string;
     "projectName": string;
     "originalPath": string;
+}
+
+/**
+ * EntityInput is the detail form of an entity.
+ */
+export interface EntityInput {
+    /**
+     * ID is empty for a new entity.
+     */
+    "id": string;
+    "name": string;
+
+    /**
+     * OrgKey is the stable slug for links; empty derives it from the name
+     * of a new entity and keeps it on an existing one.
+     */
+    "orgKey": string;
+    "color": string;
+    "iconId": string;
+    "isDefault": boolean;
 }
 
 /**
@@ -119,14 +119,14 @@ export interface ProjectInput {
     "name": string;
 
     /**
-     * CompanyID is empty for an unassigned project.
+     * EntityID is empty for an unassigned project.
      */
-    "companyId": string;
+    "entityId": string;
 
     /**
-     * NewCompany is a company drafted inline, created only on submit.
+     * NewEntity is an entity drafted inline, created only on submit.
      */
-    "newCompany": CompanyInput | null;
+    "newEntity": EntityInput | null;
     "personal": boolean;
 
     /**
@@ -135,7 +135,7 @@ export interface ProjectInput {
     "tags": string[] | null;
 
     /**
-     * Color is the explicit override, empty to inherit the company colour.
+     * Color is the explicit override, empty to inherit the entity colour.
      */
     "color": string;
     "iconId": string;

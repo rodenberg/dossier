@@ -3,8 +3,9 @@
 
 export type {
     CatalogChangedEvent,
-    Company,
+    Entity,
     FilesDroppedEvent,
+    InboxChangedEvent,
     MoveImpact,
     Mutation,
     NavigateEvent,

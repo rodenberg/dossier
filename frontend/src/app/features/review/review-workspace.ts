@@ -160,9 +160,9 @@ import { ProjectTile } from '@shared/project-tile';
                           <span class="muted"> / {{ suggestion.subfolder }}</span>
                         }
                       </span>
-                      @if (suggestion.company) {
+                      @if (suggestion.entity) {
                         <span class="chip"
-                          ><app-icon name="buildings" [size]="12" /> {{ suggestion.company }}</span
+                          ><app-icon name="buildings" [size]="12" /> {{ suggestion.entity }}</span
                         >
                       }
                       @if (suggestion.personal) {

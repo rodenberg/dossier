@@ -26,9 +26,9 @@ func withPatterns(t *testing.T, patterns ...string) *Rules {
 }
 
 func TestInternalNamesAreHiddenAtEveryDepth(t *testing.T) {
-	// No editable pattern and a shown inbox: nothing a user can set exposes
+	// No editable pattern and an inbox: nothing a user can set exposes
 	// an internal path.
-	rules := compile(t, Configuration{DatabaseName: "Catalog.db", InboxPath: "inbox", ShowInbox: true})
+	rules := compile(t, Configuration{DatabaseName: "Catalog.db", InboxPath: "inbox"})
 	internal := []string{
 		"_.md",
 		"projects/_.md",
@@ -124,7 +124,7 @@ func TestConflictedCopiesOfNotesStayVisible(t *testing.T) {
 
 func TestProtectedCredentialsAreHidden(t *testing.T) {
 	// The user removed every pattern, ".*" included: credentials stay hidden.
-	rules := compile(t, Configuration{InboxPath: "inbox", ShowInbox: true})
+	rules := compile(t, Configuration{InboxPath: "inbox"})
 	cases := []struct {
 		path        string
 		isDirectory bool
@@ -209,7 +209,7 @@ func TestProtectedCredentialsAreHidden(t *testing.T) {
 }
 
 func TestProtectionWinsOverPatternsAndInbox(t *testing.T) {
-	rules := compile(t, Configuration{Patterns: DefaultPatterns(), InboxPath: "inbox", ShowInbox: true})
+	rules := compile(t, Configuration{Patterns: DefaultPatterns(), InboxPath: "inbox"})
 	cases := map[string]Class{
 		".env":                         ClassProtected,
 		".ssh/config":                  ClassProtected,
@@ -544,9 +544,8 @@ func TestDirectoryMatchPrunesDescendants(t *testing.T) {
 	}
 }
 
-func TestInboxIsListedOnlyWhenShown(t *testing.T) {
+func TestInboxIsNeverListed(t *testing.T) {
 	hidden := compile(t, Configuration{Patterns: DefaultPatterns(), InboxPath: "inbox"})
-	shown := compile(t, Configuration{Patterns: DefaultPatterns(), InboxPath: "inbox", ShowInbox: true})
 	inside := []struct {
 		path        string
 		isDirectory bool
@@ -558,41 +557,31 @@ func TestInboxIsListedOnlyWhenShown(t *testing.T) {
 		{"Inbox/Unknown/Scan.PDF", false},
 	}
 	for _, testCase := range inside {
-		for name, rules := range map[string]*Rules{"hidden": hidden, "shown": shown} {
-			if class := rules.Classify(testCase.path, testCase.isDirectory); class != ClassInbox {
-				t.Errorf("%s inbox: Classify(%q) = %s, want %s", name, testCase.path, class, ClassInbox)
-			}
-			if !rules.InInbox(testCase.path) {
-				t.Errorf("%s inbox: InInbox(%q) = false", name, testCase.path)
-			}
-			// The inbox never is ordinary content: no search, recents or links.
-			if rules.Eligible(testCase.path, testCase.isDirectory) {
-				t.Errorf("%s inbox: %q is eligible", name, testCase.path)
-			}
-			if !testCase.isDirectory && !rules.Intake(testCase.path) {
-				t.Errorf("%s inbox: intake may not handle %q", name, testCase.path)
-			}
+		if class := hidden.Classify(testCase.path, testCase.isDirectory); class != ClassInbox {
+			t.Errorf("Classify(%q) = %s, want %s", testCase.path, class, ClassInbox)
 		}
-		if hidden.Listed(testCase.path, testCase.isDirectory) {
-			t.Errorf("%q is listed although the inbox is not shown", testCase.path)
+		// The inbox never is ordinary content, nor part of the tree.
+		if !hidden.InInbox(testCase.path) || hidden.Eligible(testCase.path, testCase.isDirectory) ||
+			hidden.Listed(testCase.path, testCase.isDirectory) {
+			t.Errorf("%q is treated as ordinary content", testCase.path)
 		}
-		if !shown.Listed(testCase.path, testCase.isDirectory) {
-			t.Errorf("%q is not listed although the inbox is shown", testCase.path)
+		if !testCase.isDirectory && !hidden.Intake(testCase.path) {
+			t.Errorf("intake may not handle %q", testCase.path)
 		}
 	}
 
-	// A rule or a protection still applies inside a shown inbox.
+	// A rule or a protection still applies inside the inbox.
 	for relativePath, expected := range map[string]Class{
 		"inbox/.DS_Store":          ClassIgnored,
 		"inbox/unknown/x.tmp":      ClassIgnored,
 		"inbox/unknown/server.pem": ClassProtected,
 		"inbox/unknown/_.md":       ClassInternal,
 	} {
-		if class := shown.Classify(relativePath, false); class != expected {
+		if class := hidden.Classify(relativePath, false); class != expected {
 			t.Errorf("Classify(%q) = %s, want %s", relativePath, class, expected)
 		}
-		if shown.Listed(relativePath, false) || shown.Intake(relativePath) {
-			t.Errorf("%q is listed or taken in inside a shown inbox", relativePath)
+		if hidden.Intake(relativePath) {
+			t.Errorf("%q is taken in", relativePath)
 		}
 	}
 
@@ -622,7 +611,7 @@ func TestInboxIsListedOnlyWhenShown(t *testing.T) {
 		t.Error("on a case-sensitive volume inbox is the inbox")
 	}
 
-	none := compile(t, Configuration{ShowInbox: true})
+	none := compile(t, Configuration{})
 	if none.InInbox("inbox/scan.pdf") || none.InInbox("") {
 		t.Error("a dossier without an inbox has nothing in it")
 	}
@@ -632,11 +621,11 @@ func TestInboxIsListedOnlyWhenShown(t *testing.T) {
 }
 
 func TestConfigurationIsKept(t *testing.T) {
-	configuration := Configuration{Patterns: []string{"drafts"}, DatabaseName: "catalog.db", InboxPath: "inbox", ShowInbox: true, CaseSensitive: true}
+	configuration := Configuration{Patterns: []string{"drafts"}, DatabaseName: "catalog.db", InboxPath: "inbox", CaseSensitive: true}
 	rules := compile(t, configuration)
 	kept := rules.Configuration()
 	if kept.DatabaseName != configuration.DatabaseName || kept.InboxPath != configuration.InboxPath ||
-		kept.ShowInbox != configuration.ShowInbox || kept.CaseSensitive != configuration.CaseSensitive ||
+		kept.CaseSensitive != configuration.CaseSensitive ||
 		strings.Join(kept.Patterns, "|") != "drafts" {
 		t.Errorf("Configuration() = %+v, want %+v", kept, configuration)
 	}

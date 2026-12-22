@@ -660,7 +660,6 @@ func TestReloadReadsRulesAndPaths(t *testing.T) {
 			session.SettingInboxPath:      "/Intake",
 			session.SettingMeetingsPath:   `Work\Meetings`,
 			session.SettingIgnorePatterns: []string{"drafts", "", "*.bak", "../outside", "archive/"},
-			session.SettingShowInbox:      true,
 			session.SettingAutoFile:       false,
 			session.SettingPDFMarkdown:    false,
 		}
@@ -711,8 +710,8 @@ func TestReloadReadsRulesAndPaths(t *testing.T) {
 		if class := rules.Classify("Work/archive", true); class != visibility.ClassIgnored {
 			t.Errorf("the pattern after an invalid one is not applied: %s", class)
 		}
-		if !rules.Listed("Intake/scan.pdf", false) {
-			t.Error("the inbox is not listed although it is shown")
+		if rules.Listed("Intake/scan.pdf", false) {
+			t.Error("the inbox is listed in the tree")
 		}
 		if current.AutoFile() || current.PDFMarkdown() {
 			t.Errorf("AutoFile = %v and PDFMarkdown = %v, want both off", current.AutoFile(), current.PDFMarkdown())

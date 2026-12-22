@@ -106,7 +106,7 @@ func TagKey(label string) string {
 	return strings.ReplaceAll(pathkeys.NameKey(trimmed), " ", "-")
 }
 
-// OrgKey turns a company name into the stable slug used in org links.
+// OrgKey turns an entity name into the stable slug used in org links.
 func OrgKey(name string) string {
 	return strings.Trim(orgKeyPattern.ReplaceAllString(strings.ToLower(strings.TrimSpace(name)), "-"), "-")
 }

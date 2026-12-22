@@ -114,9 +114,9 @@ func withAliases(aliases ...string) projectOption {
 	return func(project *domain.Project) { project.Aliases = aliases }
 }
 
-func withCompany(orgKey string) projectOption {
+func withEntity(orgKey string) projectOption {
 	return func(project *domain.Project) {
-		project.Company = &domain.Company{ID: domain.NewIdentifier(), OrgKey: orgKey, Name: strings.ToUpper(orgKey)}
+		project.Entity = &domain.Entity{ID: domain.NewIdentifier(), OrgKey: orgKey, Name: strings.ToUpper(orgKey)}
 	}
 }
 
@@ -501,8 +501,8 @@ func TestA13ContradictoryHintsNeedReview(t *testing.T) {
 func TestA13EveryReferenceMustAgree(t *testing.T) {
 	var leviosa, alohomora domain.Project
 	prepare := func(fixture *inbox) {
-		leviosa = fixture.project("Leviosa", withCompany("ppfa"))
-		alohomora = fixture.project("Alohomora", withCompany("cx"), withPersonal())
+		leviosa = fixture.project("Leviosa", withEntity("ppfa"))
+		alohomora = fixture.project("Alohomora", withEntity("cx"), withPersonal())
 		fixture.project("Finished", withStatus(domain.StatusDone))
 		fixture.project("Shelved", withStatus(domain.StatusArchived))
 		fixture.projects.projects = append(fixture.projects.projects, domain.Project{ID: domain.NewIdentifier(),
@@ -531,7 +531,7 @@ func TestA13EveryReferenceMustAgree(t *testing.T) {
 			{name: "archived destination", file: "note.md", content: frontmatter("project: Shelved"), reasonCode: ReasonNotActive},
 			{name: "finished destination", file: "note.md", content: frontmatter("project: Finished"), reasonCode: ReasonNotActive},
 			{name: "destination folder missing", file: "note.md", content: frontmatter("project: Vanished"), reasonCode: ReasonDestinationGone},
-			{name: "a company alone selects nothing", file: "note.md", content: frontmatter(`org: "[[ppfa]]"`), reasonCode: ReasonNoProject},
+			{name: "an entity alone selects nothing", file: "note.md", content: frontmatter(`org: "[[ppfa]]"`), reasonCode: ReasonNoProject},
 		}
 	}
 	// Each case gets its own dossier, so the identifiers are rebuilt with it.
@@ -634,9 +634,9 @@ func TestReviewPreviewIsSafe(t *testing.T) {
 
 func TestAmbiguousAliasNeedsReview(t *testing.T) {
 	prepare := func(fixture *inbox) {
-		fixture.project("Finance Reporting", withAliases("Reporting"), withCompany("ppfa"))
-		fixture.project("Clinic Reporting", withAliases("reporting"), withCompany("cx"))
-		fixture.project("Leviosa", withCompany("ppfa"))
+		fixture.project("Finance Reporting", withAliases("Reporting"), withEntity("ppfa"))
+		fixture.project("Clinic Reporting", withAliases("reporting"), withEntity("cx"))
+		fixture.project("Leviosa", withEntity("ppfa"))
 	}
 	t.Run("two projects share the alias", func(t *testing.T) {
 		fixture := newInbox(t)
@@ -655,21 +655,21 @@ func TestAmbiguousAliasNeedsReview(t *testing.T) {
 		}
 		suggested := map[string]string{}
 		for _, suggestion := range detail.Suggestions {
-			suggested[suggestion.FolderPath] = suggestion.Company
+			suggested[suggestion.FolderPath] = suggestion.Entity
 		}
 		if len(suggested) != 2 || suggested["projects/Finance Reporting"] != "PPFA" || suggested["projects/Clinic Reporting"] != "CX" {
-			t.Fatalf("the suggestions do not show both projects with their company: %+v", detail.Suggestions)
+			t.Fatalf("the suggestions do not show both projects with their entity: %+v", detail.Suggestions)
 		}
 	})
 	expectRoutings(t, prepare, []routing{
-		{name: "an explicit company narrows the tie", file: "numbers.md",
+		{name: "an explicit entity narrows the tie", file: "numbers.md",
 			content: "---\nproject: Reporting\norg: \"[[ppfa]]\"\n---\n# Numbers\n", filedTo: "projects/Finance Reporting/numbers.md"},
-		{name: "an explicit company in JSON narrows the tie", file: "numbers.json",
-			content: `{"project":"Reporting","company":"cx"}`, filedTo: "projects/Clinic Reporting/numbers.json"},
+		{name: "an explicit entity in JSON narrows the tie", file: "numbers.json",
+			content: `{"project":"Reporting","entity":"cx"}`, filedTo: "projects/Clinic Reporting/numbers.json"},
 		{name: "the tag form is ambiguous too", file: "numbers.json", content: `{"tags":["project/Reporting"]}`, reasonCode: ReasonAmbiguous},
-		{name: "a company that matches neither does not break the tie", file: "numbers.md",
+		{name: "an entity that matches neither does not break the tie", file: "numbers.md",
 			content: "---\nproject: Reporting\norg: \"[[other]]\"\n---\n# Numbers\n", reasonCode: ReasonAmbiguous},
-		{name: "a company never selects a project alone", file: "numbers.md", content: "---\norg: \"[[cx]]\"\n---\n# Numbers\n", reasonCode: ReasonNoProject},
+		{name: "an entity never selects a project alone", file: "numbers.md", content: "---\norg: \"[[cx]]\"\n---\n# Numbers\n", reasonCode: ReasonNoProject},
 	})
 }
 
@@ -1795,7 +1795,7 @@ func TestFilingMessageNamesTheProject(t *testing.T) {
 
 func TestSuggestionsOrderWithoutSelecting(t *testing.T) {
 	fixture := newInbox(t)
-	fixture.project("Leviosa", withCompany("ppfa"), func(project *domain.Project) {
+	fixture.project("Leviosa", withEntity("ppfa"), func(project *domain.Project) {
 		project.Tags = []domain.Tag{{ID: domain.NewIdentifier(), Key: "finance", Label: "Finance"}}
 	})
 	fixture.project("Alohomora", withAliases("Unlocking"), withPersonal())
@@ -1832,7 +1832,7 @@ func TestSuggestionsOrderWithoutSelecting(t *testing.T) {
 	// Named by the file and sharing the ordinary tag, Leviosa comes first.
 	first := detail.Suggestions[0]
 	if first.ProjectName != "Leviosa" || first.FolderPath != "projects/Leviosa/Meetings" || first.Subfolder != "Meetings" ||
-		first.Company != "PPFA" || first.Personal {
+		first.Entity != "PPFA" || first.Personal {
 		t.Fatalf("unexpected first suggestion %+v", first)
 	}
 	if suggestion, found := byProject["Alohomora"]; found && (!suggestion.Personal || suggestion.FolderPath != "projects/Alohomora") {

@@ -2,7 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import type { ImportPlan, MovePlan } from '@backend/features/files';
 
 /** The sections of the settings page. */
-export type SettingsSection = 'general' | 'files' | 'companies' | 'tags' | 'appearance';
+export type SettingsSection = 'general' | 'files' | 'entities' | 'tags' | 'appearance';
 
 /** A request to move or rename, before its preview is confirmed. */
 export interface MoveDraft {

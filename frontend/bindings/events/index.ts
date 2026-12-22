@@ -29,6 +29,11 @@ export const CatalogChanged = "catalog:changed";
 export const FilesDropped = "files:dropped";
 
 /**
+ * Name of the custom event "inbox:changed".
+ */
+export const InboxChanged = "inbox:changed";
+
+/**
  * Name of the custom event "publication:changed".
  */
 export const PublicationChanged = "publication:changed";

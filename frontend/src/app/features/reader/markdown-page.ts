@@ -41,8 +41,8 @@ const STATUS_LABELS: Record<string, string> = {
       </header>
       @if (projectHeader(); as context) {
         <div class="chips">
-          @if (context.project.company; as company) {
-            <span class="chip"><app-icon name="buildings" [size]="13" /> {{ company.name }}</span>
+          @if (context.project.entity; as entity) {
+            <span class="chip"><app-icon name="buildings" [size]="13" /> {{ entity.name }}</span>
           }
           <span class="chip status" [attr.data-status]="context.project.status">
             <app-icon name="status" [size]="13" /> {{ statusLabel(context.project.status) }}

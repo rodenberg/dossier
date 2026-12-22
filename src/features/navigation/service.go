@@ -350,7 +350,7 @@ type Destination struct {
 	// Label is the path with " / " between segments.
 	Label   string       `json:"label"`
 	Project *ProjectTile `json:"project"`
-	Company string       `json:"company"`
+	Entity  string       `json:"entity"`
 	// Personal tells the owning project is flagged personal.
 	Personal bool `json:"personal"`
 }
@@ -367,7 +367,7 @@ func (service *Service) Destinations(query string) ([]Destination, error) {
 	rows, err := current.Catalog.Query(`SELECT fo.path, COALESCE(p.id, ''), COALESCE(p.display_name, ''), COALESCE(p.color, ''),
 		COALESCE(p.icon_id, ''), COALESCE(p.personal, 0), COALESCE(c.name, ''), COALESCE(c.color, '')
 		FROM folders fo LEFT JOIN folder_context fc ON fc.folder_id = fo.id LEFT JOIN projects p ON p.id = fc.project_id
-		LEFT JOIN companies c ON c.id = p.company_id WHERE fo.path <> '' ORDER BY fo.path_key`)
+		LEFT JOIN entities c ON c.id = p.entity_id WHERE fo.path <> '' ORDER BY fo.path_key`)
 	if err != nil {
 		return nil, err
 	}
@@ -375,9 +375,9 @@ func (service *Service) Destinations(query string) ([]Destination, error) {
 	rules := current.Rules()
 	destinations := []Destination{}
 	for rows.Next() {
-		var folderPath, projectID, projectName, projectColor, iconID, company, companyColor string
+		var folderPath, projectID, projectName, projectColor, iconID, entity, entityColor string
 		var personal bool
-		if err := rows.Scan(&folderPath, &projectID, &projectName, &projectColor, &iconID, &personal, &company, &companyColor); err != nil {
+		if err := rows.Scan(&folderPath, &projectID, &projectName, &projectColor, &iconID, &personal, &entity, &entityColor); err != nil {
 			return nil, err
 		}
 		if !rules.Eligible(folderPath, true) {
@@ -386,11 +386,11 @@ func (service *Service) Destinations(query string) ([]Destination, error) {
 		if needle != "" && !strings.Contains(pathkeys.NameKey(folderPath), needle) && !strings.Contains(pathkeys.NameKey(projectName), needle) {
 			continue
 		}
-		destination := Destination{Path: folderPath, Label: strings.ReplaceAll(folderPath, "/", " / "), Company: company, Personal: personal}
+		destination := Destination{Path: folderPath, Label: strings.ReplaceAll(folderPath, "/", " / "), Entity: entity, Personal: personal}
 		if projectID != "" {
 			color := domain.DefaultProjectColor
-			if companyColor != "" {
-				color = companyColor
+			if entityColor != "" {
+				color = entityColor
 			}
 			if projectColor != "" {
 				color = projectColor

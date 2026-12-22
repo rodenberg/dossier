@@ -4,6 +4,7 @@ import { Service as Intake } from '@backend/features/intake';
 import { Service as Settings } from '@backend/features/settings';
 import { Actions } from '@core/actions';
 import { CatalogStore } from '@core/catalog-store';
+import { InboxStore } from '@core/inbox-store';
 import { IndexStore } from '@core/index-store';
 import { ReviewStore } from '@core/review-store';
 import { onRuntimeEvent } from '@core/runtime/runtime-events';
@@ -15,6 +16,7 @@ import { UiStore } from '@core/ui-store';
 import { ViewStore } from '@core/view-store';
 import { WorkspaceStore } from '@core/workspace-store';
 import { ImportDialog } from '@features/files/import-dialog';
+import { InboxPage } from '@features/inbox/inbox-page';
 import { MoveDialog } from '@features/files/move-dialog';
 import { NewNoteDialog } from '@features/files/new-note-dialog';
 import { PathPicker } from '@features/files/path-picker';
@@ -69,6 +71,7 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
     RegenerateDialog,
     PropertiesSheet,
     ReviewWorkspace,
+    InboxPage,
     SearchPanel,
     SettingsPage,
   ],
@@ -144,7 +147,9 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
           </aside>
         }
         <section class="reader">
-          @if (view.target()?.kind === 'review') {
+          @if (view.target()?.kind === 'inbox') {
+            <app-inbox-page />
+          } @else if (view.target()?.kind === 'review') {
             <app-review-workspace />
           } @else {
             <app-reader-pane />
@@ -309,6 +314,7 @@ export class WorkspaceShell {
   protected readonly ui = inject(UiStore);
   private readonly catalog = inject(CatalogStore);
   private readonly review = inject(ReviewStore);
+  private readonly inbox = inject(InboxStore);
   private readonly index = inject(IndexStore);
   private readonly theme = inject(ThemeStore);
   private readonly toasts = inject(ToastStore);
@@ -382,6 +388,7 @@ export class WorkspaceShell {
     this.toasts.toasts.set([]);
     void this.catalog.reload();
     void this.review.reload();
+    void this.inbox.reload();
     void this.index.reload();
     await this.tree.start();
     if (!open || this.workspace.sequence() !== sequence) {

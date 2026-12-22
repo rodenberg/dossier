@@ -29,13 +29,13 @@ func TestPreviewAndSaveFollowTheExampleOfThePlan(t *testing.T) {
 
 	input := formOf(mustProject(t, service, created.Project.ID))
 	input.Tags = []string{"Finance", "Reporting"}
-	input.NewCompany = &CompanyInput{Name: "Acme Corp"}
+	input.NewEntity = &EntityInput{Name: "Acme Corp"}
 	preview, err := service.PreviewProperties(created.Project.ID, input)
 	if err != nil {
 		t.Fatalf("previewing the save: %v", err)
 	}
 	wanted := []FieldChange{
-		{Field: sidecar.FieldOrg, Label: "Company", From: "Unassigned", To: "Acme Corp"},
+		{Field: sidecar.FieldOrg, Label: "Entity", From: "Unassigned", To: "Acme Corp"},
 		{Field: sidecar.FieldTags, Label: "Tags", From: "Finance", To: "Finance, Reporting"},
 	}
 	if len(preview.Changes) != len(wanted) {
@@ -52,7 +52,7 @@ func TestPreviewAndSaveFollowTheExampleOfThePlan(t *testing.T) {
 	}
 	// A preview writes nothing and creates no draft.
 	requireUnchanged(t, dossier, before)
-	if dossier.Count(`SELECT COUNT(*) FROM tags`) != 1 || dossier.Count(`SELECT COUNT(*) FROM companies`) != 0 {
+	if dossier.Count(`SELECT COUNT(*) FROM tags`) != 1 || dossier.Count(`SELECT COUNT(*) FROM entities`) != 0 {
 		t.Fatalf("the preview created its drafts")
 	}
 	if count, err := service.FolderCount(created.Project.ID); err != nil || count != len(folders) {
@@ -68,8 +68,8 @@ func TestPreviewAndSaveFollowTheExampleOfThePlan(t *testing.T) {
 	}
 	project := mustProject(t, service, created.Project.ID)
 	requireStrings(t, "the tag labels", tagLabelsOf(project), "Finance", "Reporting")
-	if project.Company == nil || project.Company.Name != "Acme Corp" {
-		t.Fatalf("the inline company was not created: %+v", project.Company)
+	if project.Entity == nil || project.Entity.Name != "Acme Corp" {
+		t.Fatalf("the inline entity was not created: %+v", project.Entity)
 	}
 
 	// A subfolder added tomorrow inherits both tags.
@@ -120,7 +120,7 @@ func TestSavePropertiesGuardsAndValidation(t *testing.T) {
 		{"custom property that is not a scalar or a list of text", func(input *ProjectInput) {
 			input.Custom = map[string]any{"owner": map[string]any{"name": "Dana"}}
 		}},
-		{"company without letters or digits", func(input *ProjectInput) { input.NewCompany = &CompanyInput{Name: "!!!"} }},
+		{"entity without letters or digits", func(input *ProjectInput) { input.NewEntity = &EntityInput{Name: "!!!"} }},
 	}
 	for _, scenario := range invalid {
 		t.Run(scenario.label, func(t *testing.T) {
@@ -136,9 +136,9 @@ func TestSavePropertiesGuardsAndValidation(t *testing.T) {
 			}
 		})
 	}
-	t.Run("company that no longer exists", func(t *testing.T) {
+	t.Run("entity that no longer exists", func(t *testing.T) {
 		input := formOf(project)
-		input.CompanyID = "no-such-company"
+		input.EntityID = "no-such-entity"
 		_, err := service.SaveProperties(change(dossier), project.ID, input)
 		requireKind(t, err, failures.KindNotFound)
 	})
@@ -253,7 +253,7 @@ func TestSavePropertiesNeedsAWritableDossier(t *testing.T) {
 	requireKind(t, err, failures.KindReadOnly)
 	_, err = service.SaveTag(change(dossier), TagInput{Label: "Finance"})
 	requireKind(t, err, failures.KindReadOnly)
-	_, err = service.SaveCompany(change(dossier), CompanyInput{Name: "PPFA"})
+	_, err = service.SaveEntity(change(dossier), EntityInput{Name: "PPFA"})
 	requireKind(t, err, failures.KindReadOnly)
 	if dossier.Read(sidecarOf("projects/Garden")) != string(content) {
 		t.Fatalf("a read-only session rewrote a project file")

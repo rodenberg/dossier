@@ -30,7 +30,7 @@ export interface Destination {
      */
     "label": string;
     "project": ProjectTile | null;
-    "company": string;
+    "entity": string;
 
     /**
      * Personal tells the owning project is flagged personal.

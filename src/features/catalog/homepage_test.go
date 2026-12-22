@@ -9,7 +9,7 @@ import (
 
 func TestHomepageProjectionIsExplicitAndChecked(t *testing.T) {
 	dossier, service := openCatalog(t)
-	created := mustCreateProject(t, dossier, service, ProjectInput{Name: "Planning", NewCompany: &CompanyInput{Name: "Acme"}})
+	created := mustCreateProject(t, dossier, service, ProjectInput{Name: "Planning", NewEntity: &EntityInput{Name: "Acme"}})
 	path := created.FolderPath + "/_INDEX.md"
 	const original = "---\r\ntags: [finance] # local\r\npriority: high\r\n---\r\n# Keep this heading\r\n"
 	dossier.Write(path, original)

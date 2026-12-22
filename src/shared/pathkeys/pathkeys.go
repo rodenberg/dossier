@@ -49,7 +49,7 @@ func Key(relativePath string, caseSensitive bool) string {
 }
 
 // NameKey returns the key that tells two labels apart: trimmed, NFC, case
-// folded with inner whitespace collapsed. Companies, tags and aliases use it.
+// folded with inner whitespace collapsed. Entities, tags and aliases use it.
 func NameKey(name string) string {
 	return folder.String(norm.NFC.String(strings.Join(strings.Fields(name), " ")))
 }

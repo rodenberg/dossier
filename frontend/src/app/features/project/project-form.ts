@@ -9,7 +9,7 @@ import { ProjectTile } from '@shared/project-tile';
 import { SwatchPicker } from '@shared/swatch-picker';
 import { TagInput } from '@shared/tag-input';
 
-const NEW_COMPANY = '__new__';
+const NEW_ENTITY = '__new__';
 const DEFAULT_COLOR = '#087565';
 
 /** One custom property row of the form. */
@@ -39,7 +39,7 @@ function customValue(text: string): unknown {
 
 /**
  * The fields of a project, shared by the New project dialog and the
- * Properties sheet. Inline company and tag drafts are created only when
+ * Properties sheet. Inline entity and tag drafts are created only when
  * the form is submitted.
  */
 @Component({
@@ -73,11 +73,11 @@ function customValue(text: string): unknown {
       }
     </div>
 
-    <div class="company-row">
+    <div class="entity-row">
       <div class="grow">
-        <label class="label" for="project-company">Company</label>
+        <label class="label" for="project-entity">Entity</label>
         <div class="select">
-          @if (company(); as chosen) {
+          @if (entity(); as chosen) {
             <app-project-tile
               [initial]="chosen.name.charAt(0).toUpperCase()"
               [color]="chosen.color"
@@ -85,19 +85,15 @@ function customValue(text: string): unknown {
               [size]="18"
             />
           }
-          <select
-            id="project-company"
-            class="field"
-            (change)="setCompany($any($event.target).value)"
-          >
-            <option value="" [selected]="companyId() === ''">Unassigned</option>
-            @for (option of catalog.activeCompanies(); track option.id) {
-              <option [value]="option.id" [selected]="companyId() === option.id">
+          <select id="project-entity" class="field" (change)="setEntity($any($event.target).value)">
+            <option value="" [selected]="entityId() === ''">Unassigned</option>
+            @for (option of catalog.activeEntities(); track option.id) {
+              <option [value]="option.id" [selected]="entityId() === option.id">
                 {{ option.name }}{{ option.isDefault ? ' (default)' : '' }}
               </option>
             }
-            <option [value]="newCompanyValue" [selected]="companyId() === newCompanyValue">
-              Add company…
+            <option [value]="newEntityValue" [selected]="entityId() === newEntityValue">
+              Add entity…
             </option>
           </select>
         </div>
@@ -111,14 +107,14 @@ function customValue(text: string): unknown {
         Personal
       </label>
     </div>
-    @if (companyId() === newCompanyValue) {
+    @if (entityId() === newEntityValue) {
       <div>
-        <label class="label" for="new-company">New company name</label>
+        <label class="label" for="new-entity">New entity name</label>
         <input
-          id="new-company"
+          id="new-entity"
           class="field"
-          [value]="newCompanyName()"
-          (input)="newCompanyName.set($any($event.target).value); touch()"
+          [value]="newEntityName()"
+          (input)="newEntityName.set($any($event.target).value); touch()"
         />
       </div>
     }
@@ -257,7 +253,7 @@ function customValue(text: string): unknown {
     p {
       margin: 3px 0 0;
     }
-    .company-row {
+    .entity-row {
       display: flex;
       align-items: flex-end;
       gap: 16px;
@@ -330,7 +326,7 @@ export class ProjectForm {
   /** The problem of the name, shown under its field. */
   readonly nameProblem = input('');
   protected readonly catalog = inject(CatalogStore);
-  protected readonly newCompanyValue = NEW_COMPANY;
+  protected readonly newEntityValue = NEW_ENTITY;
   protected readonly statuses = [
     { value: 'potential', label: 'Potential' },
     { value: 'active', label: 'Active' },
@@ -340,8 +336,8 @@ export class ProjectForm {
   ];
 
   readonly name = signal('');
-  protected readonly companyId = signal('');
-  protected readonly newCompanyName = signal('');
+  protected readonly entityId = signal('');
+  protected readonly newEntityName = signal('');
   protected readonly personal = signal(false);
   protected readonly tags = signal<string[]>([]);
   protected readonly color = signal('');
@@ -358,11 +354,11 @@ export class ProjectForm {
   readonly dirty = signal(false);
   private loaded = false;
 
-  protected readonly company = computed(() =>
-    this.catalog.companies().find((company) => company.id === this.companyId()),
+  protected readonly entity = computed(() =>
+    this.catalog.entities().find((entity) => entity.id === this.entityId()),
   );
-  /** Colour defaults to the company colour, or teal. */
-  protected readonly inheritedColor = computed(() => this.company()?.color ?? DEFAULT_COLOR);
+  /** Colour defaults to the entity colour, or teal. */
+  protected readonly inheritedColor = computed(() => this.entity()?.color ?? DEFAULT_COLOR);
 
   /** Fills the form: from a project, or with the defaults of a new one. */
   load(updated?: Project): void {
@@ -373,12 +369,12 @@ export class ProjectForm {
     const project = updated ?? this.existing();
     this.dirty.set(false);
     if (!project) {
-      // The default company is selected; personal starts off.
-      this.companyId.set(this.catalog.defaultCompany()?.id ?? '');
+      // The default entity is selected; personal starts off.
+      this.entityId.set(this.catalog.defaultEntity()?.id ?? '');
       return;
     }
     this.name.set(project.displayName);
-    this.companyId.set(project.company?.id ?? '');
+    this.entityId.set(project.entity?.id ?? '');
     this.personal.set(project.personal);
     this.tags.set((project.tags ?? []).map((tag) => tag.label));
     this.color.set(project.explicitColor);
@@ -412,8 +408,8 @@ export class ProjectForm {
     this.touch();
   }
 
-  protected setCompany(value: string): void {
-    this.companyId.set(value);
+  protected setEntity(value: string): void {
+    this.entityId.set(value);
     this.touch();
   }
 
@@ -453,14 +449,14 @@ export class ProjectForm {
         custom[key] = row.edited ? customValue(row.text) : row.original;
       }
     }
-    const adding = this.companyId() === NEW_COMPANY && this.newCompanyName().trim() !== '';
+    const adding = this.entityId() === NEW_ENTITY && this.newEntityName().trim() !== '';
     return {
       name: this.name().trim(),
-      companyId: this.companyId() === NEW_COMPANY ? '' : this.companyId(),
-      newCompany: adding
+      entityId: this.entityId() === NEW_ENTITY ? '' : this.entityId(),
+      newEntity: adding
         ? {
             id: '',
-            name: this.newCompanyName().trim(),
+            name: this.newEntityName().trim(),
             orgKey: '',
             color: '',
             iconId: '',

@@ -331,7 +331,7 @@ export class GeneralSettings {
     const confirmed = await this.confirmations.ask({
       title: 'Restore this backup?',
       message:
-        'Companies, tags and projects go back to this backup. The current catalog is kept as another backup first. Files in the dossier are not touched.',
+        'Entities, tags and projects go back to this backup. The current catalog is kept as another backup first. Files in the dossier are not touched.',
       confirmLabel: 'Restore',
       tone: 'primary',
     });

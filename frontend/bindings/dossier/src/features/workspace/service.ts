@@ -144,13 +144,6 @@ export function Review(request: $models.SetupRequest): $CancellablePromise<$mode
 }
 
 /**
- * SetShowInbox lists or hides the inbox in the tree.
- */
-export function SetShowInbox(mutation: domain$0.Mutation, show: boolean): $CancellablePromise<void> {
-    return $Call.ByID(191429513, mutation, show);
-}
-
-/**
  * State returns the open dossier for the window.
  */
 export function State(): $CancellablePromise<$models.State> {

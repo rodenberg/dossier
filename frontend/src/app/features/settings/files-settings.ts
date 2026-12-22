@@ -114,15 +114,6 @@ import { Toggle } from '@shared/toggle';
           (changed)="setAutomation('autoFile', $event)"
         />
       </div>
-      <div class="line">
-        <span class="title">Show inbox folder in the sidebar</span>
-        <app-toggle
-          label="Show inbox folder in the sidebar"
-          [checked]="files().showInbox"
-          [disabled]="!workspace.writable()"
-          (changed)="setShowInbox($event)"
-        />
-      </div>
     </div>
 
     <h3>File index</h3>
@@ -157,7 +148,6 @@ export class FilesSettings {
     patterns: '',
     pdfMarkdown: true,
     autoFile: true,
-    showInbox: false,
   });
   protected readonly patterns = signal('');
   protected readonly preview = signal<RulesPreview | undefined>(undefined);
@@ -249,16 +239,6 @@ export class FilesSettings {
       this.files.set(await Settings.SetAutomation(this.workspace.mutation(), key, enabled));
     } catch (error) {
       // The control shows the last saved value again.
-      this.toasts.showFailure(error);
-      await this.load();
-    }
-  }
-
-  protected async setShowInbox(show: boolean): Promise<void> {
-    try {
-      await Workspace.SetShowInbox(this.workspace.mutation(), show);
-      await this.load();
-    } catch (error) {
       this.toasts.showFailure(error);
       await this.load();
     }

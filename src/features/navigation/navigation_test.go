@@ -670,35 +670,12 @@ func TestA05FoldersPrecedeFilesInNaturalOrder(t *testing.T) {
 	})
 }
 
-func TestInboxIsListedOnlyWhenShown(t *testing.T) {
-	hidden := newFixture(t)
-	hidden.Write("inbox/unknown/arrived.md", "# Arrived\n")
-	if names := entryNames(hidden.list("")); !reflect.DeepEqual(names, []string{"projects"}) {
-		t.Errorf("with the inbox hidden the dossier lists %q", names)
-	}
-
-	shown := newFixture(t, sessiontest.WithSetting(session.SettingShowInbox, true), withPatterns("*.secret"))
-	shown.Write("inbox/unknown/arrived.md", "# Arrived\n")
-	shown.Write("inbox/unknown/plan.secret", "ignored even here")
-	shown.Write("inbox/_.md", "internal even here")
-	root := shown.list("")
-	if !reflect.DeepEqual(entryNames(root), []string{"inbox", "projects"}) || !root[0].Inbox || root[1].Inbox || !root[0].Expandable {
-		t.Errorf("with the inbox shown the dossier lists %+v", root)
-	}
-	if names := entryNames(shown.list("inbox")); !reflect.DeepEqual(names, []string{"unknown"}) {
-		t.Errorf("the inbox lists %q", names)
-	}
-	waiting := shown.list("inbox/unknown")
-	if !reflect.DeepEqual(entryNames(waiting), []string{"arrived.md"}) || !waiting[0].Inbox {
-		t.Errorf("the review folder lists %+v, want only the eligible file", waiting)
-	}
-	if preview := shown.preview("inbox/unknown/arrived.md"); preview.Kind != "markdown" {
-		t.Errorf("the shown inbox file previews as %q", preview.Kind)
-	}
-	// Showing the inbox does not make it ordinary content.
-	shown.service.Opened("inbox/unknown/arrived.md")
-	if recents, err := shown.service.Recents(); err != nil || len(recents) != 0 {
-		t.Errorf("an inbox file became a recent file: %+v (%v)", recents, err)
+func TestInboxIsNeverListed(t *testing.T) {
+	// The setting that once listed it is ignored.
+	dossier := newFixture(t, sessiontest.WithSetting("inbox.show", true))
+	dossier.Write("inbox/unknown/arrived.md", "# Arrived\n")
+	if names := entryNames(dossier.list("")); !reflect.DeepEqual(names, []string{"projects"}) {
+		t.Errorf("the dossier lists %q", names)
 	}
 }
 
@@ -1437,28 +1414,28 @@ func TestRecentsDropHiddenFiles(t *testing.T) {
 
 func TestDestinationsOfferEligibleFoldersProjectsFirst(t *testing.T) {
 	const (
-		companyColor  = "#112233"
+		entityColor   = "#112233"
 		explicitColor = "#AA0000"
 	)
 	dossier := newFixture(t, withPatterns("private"))
-	dossier.execute(`INSERT INTO companies (id, org_key, name, name_key, color) VALUES ('company-ppfa', 'ppfa', 'PPFA', 'ppfa', ?)`, companyColor)
+	dossier.execute(`INSERT INTO entities (id, org_key, name, name_key, color) VALUES ('entity-ppfa', 'ppfa', 'PPFA', 'ppfa', ?)`, entityColor)
 	projects := []struct {
 		identifier string
 		folder     string
 		name       string
-		company    any
+		entity     any
 		personal   bool
 		color      any
 		folders    []string
 	}{
-		{"project-warehouse", "projects/[ES-785] DW", "[ES-785] Data Warehouse", "company-ppfa", false, nil, []string{"projects/[ES-785] DW/notes"}},
+		{"project-warehouse", "projects/[ES-785] DW", "[ES-785] Data Warehouse", "entity-ppfa", false, nil, []string{"projects/[ES-785] DW/notes"}},
 		{"project-garden", "projects/Garden", "Garden", nil, true, explicitColor, nil},
 		{"project-plain", "projects/Plain", "Plain", nil, false, nil, nil},
 	}
 	for _, project := range projects {
 		rootID := dossier.folderRow(project.folder)
-		dossier.execute(`INSERT INTO projects (id, root_folder_id, display_name, company_id, personal, color) VALUES (?, ?, ?, ?, ?, ?)`,
-			project.identifier, rootID, project.name, project.company, project.personal, project.color)
+		dossier.execute(`INSERT INTO projects (id, root_folder_id, display_name, entity_id, personal, color) VALUES (?, ?, ?, ?, ?, ?)`,
+			project.identifier, rootID, project.name, project.entity, project.personal, project.color)
 		dossier.execute(`INSERT INTO folder_context (folder_id, project_id) VALUES (?, ?)`, rootID, project.identifier)
 		for _, folder := range project.folders {
 			dossier.execute(`INSERT INTO folder_context (folder_id, project_id) VALUES (?, ?)`, dossier.folderRow(folder), project.identifier)
@@ -1486,11 +1463,11 @@ func TestDestinationsOfferEligibleFoldersProjectsFirst(t *testing.T) {
 		t.Errorf("destinations are %q, want %q", paths, wanted)
 	}
 	warehouse := byPath["projects/[ES-785] DW/notes"]
-	if warehouse.Label != "projects / [ES-785] DW / notes" || warehouse.Company != "PPFA" || warehouse.Personal || warehouse.Project == nil ||
-		*warehouse.Project != (ProjectTile{ID: "project-warehouse", Name: "[ES-785] Data Warehouse", Color: companyColor, Initial: "D"}) {
+	if warehouse.Label != "projects / [ES-785] DW / notes" || warehouse.Entity != "PPFA" || warehouse.Personal || warehouse.Project == nil ||
+		*warehouse.Project != (ProjectTile{ID: "project-warehouse", Name: "[ES-785] Data Warehouse", Color: entityColor, Initial: "D"}) {
 		t.Errorf("the project subfolder is offered as %+v with tile %+v", warehouse, warehouse.Project)
 	}
-	if garden := byPath["projects/Garden"]; !garden.Personal || garden.Company != "" || garden.Project == nil || garden.Project.Color != explicitColor {
+	if garden := byPath["projects/Garden"]; !garden.Personal || garden.Entity != "" || garden.Project == nil || garden.Project.Color != explicitColor {
 		t.Errorf("the personal project is offered as %+v with tile %+v", garden, garden.Project)
 	}
 	if plain := byPath["projects/Plain"]; plain.Project == nil || plain.Project.Color != domain.DefaultProjectColor {

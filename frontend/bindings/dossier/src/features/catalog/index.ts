@@ -8,8 +8,8 @@ export {
 
 export type {
     Asset,
-    CompanyInput,
     Duplicate,
+    EntityInput,
     FieldChange,
     FolderConflict,
     HomepagePreview,

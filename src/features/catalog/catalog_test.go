@@ -20,10 +20,10 @@ import (
 	"dossier/src/shared/sidecar"
 )
 
-func TestA06CreateProjectWithCompanyTagsAndIcon(t *testing.T) {
+func TestA06CreateProjectWithEntityTagsAndIcon(t *testing.T) {
 	dossier, service := openCatalog(t)
 	session := dossier.Session
-	company := mustSaveCompany(t, dossier, service, CompanyInput{Name: "PPFA", Color: "#4A55D9", IsDefault: true})
+	entity := mustSaveEntity(t, dossier, service, EntityInput{Name: "PPFA", Color: "#4A55D9", IsDefault: true})
 	icon, err := service.SaveIcon(change(dossier), encoded(pngOf(t, solid(64, 64, red))))
 	if err != nil {
 		t.Fatalf("saving the icon: %v", err)
@@ -31,7 +31,7 @@ func TestA06CreateProjectWithCompanyTagsAndIcon(t *testing.T) {
 	dossier.Events.Reset()
 
 	created := mustCreateProject(t, dossier, service, ProjectInput{
-		Name: "  Annual planning  ", CompanyID: company.ID, Personal: true, Tags: []string{"Finance", "Reporting"}, IconID: icon.ID,
+		Name: "  Annual planning  ", EntityID: entity.ID, Personal: true, Tags: []string{"Finance", "Reporting"}, IconID: icon.ID,
 	})
 
 	const root = "projects/Annual planning"
@@ -71,11 +71,11 @@ func TestA06CreateProjectWithCompanyTagsAndIcon(t *testing.T) {
 		if !project.Personal || project.Status != domain.StatusActive || project.Priority != "" {
 			t.Fatalf("unexpected personal, status or priority: %+v", project)
 		}
-		if project.Company == nil || project.Company.ID != company.ID {
-			t.Fatalf("the project lost its company: %+v", project.Company)
+		if project.Entity == nil || project.Entity.ID != entity.ID {
+			t.Fatalf("the project lost its entity: %+v", project.Entity)
 		}
 		if project.Color != "#4A55D9" || project.ExplicitColor != "" {
-			t.Fatalf("the color must default to the company color, got %q (explicit %q)", project.Color, project.ExplicitColor)
+			t.Fatalf("the color must default to the entity color, got %q (explicit %q)", project.Color, project.ExplicitColor)
 		}
 		if project.IconID != icon.ID || project.IconAddress != icon.Address || project.Initial != "A" {
 			t.Fatalf("unexpected icon: %q at %q, initial %q", project.IconID, project.IconAddress, project.Initial)
@@ -110,15 +110,15 @@ func TestA06CreateProjectWithCompanyTagsAndIcon(t *testing.T) {
 	}
 
 	// Changing the default affects future projects only.
-	other := mustSaveCompany(t, dossier, service, CompanyInput{Name: "CX", IsDefault: true})
-	if project := mustProject(t, service, created.Project.ID); project.Company == nil || project.Company.ID != company.ID {
-		t.Fatalf("changing the default company reassigned the project to %+v", project.Company)
+	other := mustSaveEntity(t, dossier, service, EntityInput{Name: "CX", IsDefault: true})
+	if project := mustProject(t, service, created.Project.ID); project.Entity == nil || project.Entity.ID != entity.ID {
+		t.Fatalf("changing the default entity reassigned the project to %+v", project.Entity)
 	}
-	if !other.IsDefault || dossier.Count(`SELECT COUNT(*) FROM companies WHERE is_default = 1`) != 1 {
-		t.Fatalf("exactly one company must be the default")
+	if !other.IsDefault || dossier.Count(`SELECT COUNT(*) FROM entities WHERE is_default = 1`) != 1 {
+		t.Fatalf("exactly one entity must be the default")
 	}
 	if dossier.Read(sidecarOf(root)) != written {
-		t.Fatalf("changing the default company rewrote the project file")
+		t.Fatalf("changing the default entity rewrote the project file")
 	}
 }
 
@@ -240,26 +240,26 @@ func TestCreateProjectNeedsAWritableDossierAndItsProjectsFolder(t *testing.T) {
 			t.Fatalf("the repeated request created another project")
 		}
 	})
-	t.Run("inline company and tags are created on submit", func(t *testing.T) {
+	t.Run("inline entity and tags are created on submit", func(t *testing.T) {
 		dossier, service := openCatalog(t)
 		if _, err := service.CreateProject(change(dossier), ProjectInput{Name: "Bad/name",
-			NewCompany: &CompanyInput{Name: "Acme Corp"}, Tags: []string{"Draft"}}); err == nil {
+			NewEntity: &EntityInput{Name: "Acme Corp"}, Tags: []string{"Draft"}}); err == nil {
 			t.Fatalf("the name must be refused")
 		}
-		if dossier.Count(`SELECT COUNT(*) FROM companies`) != 0 || dossier.Count(`SELECT COUNT(*) FROM tags`) != 0 {
+		if dossier.Count(`SELECT COUNT(*) FROM entities`) != 0 || dossier.Count(`SELECT COUNT(*) FROM tags`) != 0 {
 			t.Fatalf("a refused form created its drafts")
 		}
 		created := mustCreateProject(t, dossier, service, ProjectInput{Name: "Launch",
-			NewCompany: &CompanyInput{Name: "Acme Corp", Color: "#C0443A"}, Tags: []string{"Draft"}})
-		if created.Project.Company == nil || created.Project.Company.Name != "Acme Corp" || created.Project.Company.OrgKey != "acme-corp" {
-			t.Fatalf("unexpected inline company: %+v", created.Project.Company)
+			NewEntity: &EntityInput{Name: "Acme Corp", Color: "#C0443A"}, Tags: []string{"Draft"}})
+		if created.Project.Entity == nil || created.Project.Entity.Name != "Acme Corp" || created.Project.Entity.OrgKey != "acme-corp" {
+			t.Fatalf("unexpected inline entity: %+v", created.Project.Entity)
 		}
 		if created.Project.Color != "#C0443A" {
-			t.Fatalf("the project must take the color of its new company, got %q", created.Project.Color)
+			t.Fatalf("the project must take the color of its new entity, got %q", created.Project.Color)
 		}
 		requireStrings(t, "the tag labels", tagLabelsOf(created.Project), "Draft")
 		if propertiesAt(t, dossier, created.FolderPath).OrgKey != "acme-corp" {
-			t.Fatalf("the sidecar must link the new company by its key")
+			t.Fatalf("the sidecar must link the new entity by its key")
 		}
 	})
 }
@@ -267,9 +267,9 @@ func TestCreateProjectNeedsAWritableDossierAndItsProjectsFolder(t *testing.T) {
 func TestA07PropagationConvergesAndIsIdempotent(t *testing.T) {
 	dossier, service := openCatalog(t)
 	session := dossier.Session
-	company := mustSaveCompany(t, dossier, service, CompanyInput{Name: "PPFA"})
+	entity := mustSaveEntity(t, dossier, service, EntityInput{Name: "PPFA"})
 	created := mustCreateProject(t, dossier, service, ProjectInput{
-		Name: "Annual planning", CompanyID: company.ID, Tags: []string{"Finance"}, Priority: "high", Ticket: "EXAMPLE-42",
+		Name: "Annual planning", EntityID: entity.ID, Tags: []string{"Finance"}, Priority: "high", Ticket: "EXAMPLE-42",
 	})
 	root := created.FolderPath
 	meetings, year, month, research := root+"/Meetings", root+"/Meetings/2026", root+"/Meetings/2026/January", root+"/Research"
@@ -307,7 +307,7 @@ func TestA07PropagationConvergesAndIsIdempotent(t *testing.T) {
 	// Change fields and remove others.
 	project := mustProject(t, service, created.Project.ID)
 	input := formOf(project)
-	input.CompanyID, input.Priority, input.Ticket = "", "", ""
+	input.EntityID, input.Priority, input.Ticket = "", "", ""
 	input.Tags = []string{"Finance", "Reporting"}
 	input.Status = domain.StatusOnHold
 	summary := mustSaveProperties(t, dossier, service, project.ID, input)
@@ -578,8 +578,8 @@ func TestExternalRootEditFansOut(t *testing.T) {
 		t.Fatalf("the catalog did not take the edit in: %+v", project)
 	}
 	requireStrings(t, "the project tags", tagKeysOf(project), "finance", "audit")
-	if project.Company == nil || project.Company.OrgKey != "acme" {
-		t.Fatalf("the company named in the file is not linked: %+v", project.Company)
+	if project.Entity == nil || project.Entity.OrgKey != "acme" {
+		t.Fatalf("the entity named in the file is not linked: %+v", project.Entity)
 	}
 	if dossier.Read(sidecarOf(root)) != edited {
 		t.Fatalf("the project file was rewritten:\n%s", dossier.Read(sidecarOf(root)))
@@ -969,131 +969,131 @@ func TestA17InterruptedPropagationResumes(t *testing.T) {
 	requireUnchanged(t, dossier, before)
 }
 
-func TestCompanyDefaultIsUniqueAndFutureOnly(t *testing.T) {
+func TestEntityDefaultIsUniqueAndFutureOnly(t *testing.T) {
 	dossier, service := openCatalog(t)
 	defaults := func() int {
-		return dossier.Count(`SELECT COUNT(*) FROM companies WHERE is_default = 1`)
+		return dossier.Count(`SELECT COUNT(*) FROM entities WHERE is_default = 1`)
 	}
-	company := func(identifier string) domain.Company {
+	entity := func(identifier string) domain.Entity {
 		t.Helper()
-		companies, err := service.ListCompanies()
+		entities, err := service.ListEntities()
 		if err != nil {
-			t.Fatalf("listing the companies: %v", err)
+			t.Fatalf("listing the entities: %v", err)
 		}
-		for _, candidate := range companies {
+		for _, candidate := range entities {
 			if candidate.ID == identifier {
 				return candidate
 			}
 		}
-		t.Fatalf("company %s is not listed", identifier)
-		return domain.Company{}
+		t.Fatalf("entity %s is not listed", identifier)
+		return domain.Entity{}
 	}
 
-	first := mustSaveCompany(t, dossier, service, CompanyInput{Name: "PPFA", Color: "#4A55D9", IsDefault: true})
+	first := mustSaveEntity(t, dossier, service, EntityInput{Name: "PPFA", Color: "#4A55D9", IsDefault: true})
 	if !first.IsDefault || first.OrgKey != "ppfa" || first.Revision != 1 || defaults() != 1 {
-		t.Fatalf("unexpected first company: %+v", first)
+		t.Fatalf("unexpected first entity: %+v", first)
 	}
-	project := mustCreateProject(t, dossier, service, ProjectInput{Name: "Annual planning", CompanyID: first.ID})
+	project := mustCreateProject(t, dossier, service, ProjectInput{Name: "Annual planning", EntityID: first.ID})
 	writtenBefore := dossier.Read(sidecarOf(project.FolderPath))
 
 	// A second default clears the first in the same save.
-	second := mustSaveCompany(t, dossier, service, CompanyInput{Name: "CX", IsDefault: true})
-	if !second.IsDefault || company(first.ID).IsDefault || defaults() != 1 {
-		t.Fatalf("two companies are the default")
+	second := mustSaveEntity(t, dossier, service, EntityInput{Name: "CX", IsDefault: true})
+	if !second.IsDefault || entity(first.ID).IsDefault || defaults() != 1 {
+		t.Fatalf("two entities are the default")
 	}
 	if color := second.Color; color != domain.DefaultProjectColor {
-		t.Fatalf("a company without a color must get teal, got %q", color)
+		t.Fatalf("an entity without a color must get teal, got %q", color)
 	}
 	// The default affects future projects only.
-	if owner := mustProject(t, service, project.Project.ID).Company; owner == nil || owner.ID != first.ID {
+	if owner := mustProject(t, service, project.Project.ID).Entity; owner == nil || owner.ID != first.ID {
 		t.Fatalf("the existing project was reassigned to %+v", owner)
 	}
-	if company(first.ID).UsageCount != 1 || company(second.ID).UsageCount != 0 {
+	if entity(first.ID).UsageCount != 1 || entity(second.ID).UsageCount != 0 {
 		t.Fatalf("unexpected usage counts")
 	}
 	if dossier.Read(sidecarOf(project.FolderPath)) != writtenBefore {
 		t.Fatalf("changing the default rewrote a project file")
 	}
 
-	// Editing an existing company into the default clears the other one too.
-	edited, err := service.SaveCompany(change(dossier), CompanyInput{ID: first.ID, Name: "PPFA", Color: first.Color, IsDefault: true})
-	if err != nil || !edited.IsDefault || company(second.ID).IsDefault || defaults() != 1 {
-		t.Fatalf("editing a company into the default: %+v (%v)", edited, err)
+	// Editing an existing entity into the default clears the other one too.
+	edited, err := service.SaveEntity(change(dossier), EntityInput{ID: first.ID, Name: "PPFA", Color: first.Color, IsDefault: true})
+	if err != nil || !edited.IsDefault || entity(second.ID).IsDefault || defaults() != 1 {
+		t.Fatalf("editing an entity into the default: %+v (%v)", edited, err)
 	}
 
 	// Set default, and no default at all.
-	if err := service.SetDefaultCompany(change(dossier), second.ID); err != nil {
+	if err := service.SetDefaultEntity(change(dossier), second.ID); err != nil {
 		t.Fatalf("setting the default: %v", err)
 	}
-	if !company(second.ID).IsDefault || company(first.ID).IsDefault || defaults() != 1 {
+	if !entity(second.ID).IsDefault || entity(first.ID).IsDefault || defaults() != 1 {
 		t.Fatalf("set default did not move the flag")
 	}
-	requireKind(t, service.SetDefaultCompany(change(dossier), "no-such-company"), failures.KindInvalidInput)
-	if !company(second.ID).IsDefault || defaults() != 1 {
+	requireKind(t, service.SetDefaultEntity(change(dossier), "no-such-entity"), failures.KindInvalidInput)
+	if !entity(second.ID).IsDefault || defaults() != 1 {
 		t.Fatalf("a refused default cleared the previous one")
 	}
-	if err := service.SetDefaultCompany(change(dossier), ""); err != nil || defaults() != 0 {
+	if err := service.SetDefaultEntity(change(dossier), ""); err != nil || defaults() != 0 {
 		t.Fatalf("clearing the default: %v", err)
 	}
 
-	// An archived company cannot be the default, and archiving the default
+	// An archived entity cannot be the default, and archiving the default
 	// leaves none.
-	if err := service.SetDefaultCompany(change(dossier), first.ID); err != nil {
+	if err := service.SetDefaultEntity(change(dossier), first.ID); err != nil {
 		t.Fatalf("setting the default: %v", err)
 	}
-	if err := service.ArchiveCompany(change(dossier), first.ID, true); err != nil {
-		t.Fatalf("archiving the default company: %v", err)
+	if err := service.ArchiveEntity(change(dossier), first.ID, true); err != nil {
+		t.Fatalf("archiving the default entity: %v", err)
 	}
-	if archived := company(first.ID); !archived.Archived || archived.IsDefault || defaults() != 0 {
-		t.Fatalf("the archived company is still the default: %+v", archived)
+	if archived := entity(first.ID); !archived.Archived || archived.IsDefault || defaults() != 0 {
+		t.Fatalf("the archived entity is still the default: %+v", archived)
 	}
-	requireKind(t, service.SetDefaultCompany(change(dossier), first.ID), failures.KindInvalidInput)
-	_, err = service.SaveCompany(change(dossier), CompanyInput{ID: first.ID, Name: "PPFA", Color: first.Color, IsDefault: true})
+	requireKind(t, service.SetDefaultEntity(change(dossier), first.ID), failures.KindInvalidInput)
+	_, err = service.SaveEntity(change(dossier), EntityInput{ID: first.ID, Name: "PPFA", Color: first.Color, IsDefault: true})
 	requireKind(t, err, failures.KindInvalidInput)
-	if owner := mustProject(t, service, project.Project.ID).Company; owner == nil || owner.ID != first.ID || !owner.Archived {
-		t.Fatalf("archiving a company must keep its projects: %+v", owner)
+	if owner := mustProject(t, service, project.Project.ID).Entity; owner == nil || owner.ID != first.ID || !owner.Archived {
+		t.Fatalf("archiving an entity must keep its projects: %+v", owner)
 	}
-	if companies, _ := service.ListCompanies(); len(companies) != 2 || companies[len(companies)-1].ID != first.ID {
-		t.Fatalf("archived companies must be listed last: %+v", companies)
+	if entities, _ := service.ListEntities(); len(entities) != 2 || entities[len(entities)-1].ID != first.ID {
+		t.Fatalf("archived entities must be listed last: %+v", entities)
 	}
-	if err := service.ArchiveCompany(change(dossier), first.ID, false); err != nil || company(first.ID).Archived || defaults() != 0 {
-		t.Fatalf("restoring the company: %v", err)
+	if err := service.ArchiveEntity(change(dossier), first.ID, false); err != nil || entity(first.ID).Archived || defaults() != 0 {
+		t.Fatalf("restoring the entity: %v", err)
 	}
-	requireKind(t, service.ArchiveCompany(change(dossier), "no-such-company", true), failures.KindNotFound)
+	requireKind(t, service.ArchiveEntity(change(dossier), "no-such-entity", true), failures.KindNotFound)
 }
 
-func TestCompanyNamesKeysAndDeletion(t *testing.T) {
+func TestEntityNamesKeysAndDeletion(t *testing.T) {
 	dossier, service := openCatalog(t)
-	ppfa := mustSaveCompany(t, dossier, service, CompanyInput{Name: "PPFA", Color: "#4A55D9"})
-	side := mustSaveCompany(t, dossier, service, CompanyInput{Name: "Side Projects"})
+	ppfa := mustSaveEntity(t, dossier, service, EntityInput{Name: "PPFA", Color: "#4A55D9"})
+	side := mustSaveEntity(t, dossier, service, EntityInput{Name: "Side Projects"})
 	if side.OrgKey != "side-projects" {
 		t.Fatalf("the key must be a slug of the name, got %q", side.OrgKey)
 	}
-	inheriting := mustCreateProject(t, dossier, service, ProjectInput{Name: "Annual planning", CompanyID: ppfa.ID})
-	explicit := mustCreateProject(t, dossier, service, ProjectInput{Name: "Data Warehouse", CompanyID: ppfa.ID, Color: "#C8851B"})
+	inheriting := mustCreateProject(t, dossier, service, ProjectInput{Name: "Annual planning", EntityID: ppfa.ID})
+	explicit := mustCreateProject(t, dossier, service, ProjectInput{Name: "Data Warehouse", EntityID: ppfa.ID, Color: "#C8851B"})
 	dossier.Mkdir(inheriting.FolderPath + "/Meetings")
 	service.Reconcile(dossier.Session, nil, true)
 
 	refused := []struct {
 		label  string
-		input  CompanyInput
+		input  EntityInput
 		wanted failures.Kind
 	}{
-		{"empty name", CompanyInput{Name: "  "}, failures.KindInvalidInput},
-		{"same name in another case", CompanyInput{Name: "ppfa"}, failures.KindNameTaken},
-		{"same name with other spacing", CompanyInput{Name: " side   projects "}, failures.KindNameTaken},
-		{"same key under another name", CompanyInput{Name: "Planned Parenthood", OrgKey: "PPFA"}, failures.KindNameTaken},
-		{"name without letters or digits", CompanyInput{Name: "!!!"}, failures.KindInvalidInput},
-		{"color that is not a hex value", CompanyInput{Name: "Acme", Color: "teal"}, failures.KindInvalidInput},
-		{"renaming onto another company", CompanyInput{ID: side.ID, Name: "PPFA"}, failures.KindNameTaken},
-		{"taking the key of another company", CompanyInput{ID: side.ID, Name: "Side Projects", OrgKey: "ppfa"}, failures.KindNameTaken},
-		{"company that no longer exists", CompanyInput{ID: "no-such-company", Name: "Ghost"}, failures.KindNotFound},
+		{"empty name", EntityInput{Name: "  "}, failures.KindInvalidInput},
+		{"same name in another case", EntityInput{Name: "ppfa"}, failures.KindNameTaken},
+		{"same name with other spacing", EntityInput{Name: " side   projects "}, failures.KindNameTaken},
+		{"same key under another name", EntityInput{Name: "Planned Parenthood", OrgKey: "PPFA"}, failures.KindNameTaken},
+		{"name without letters or digits", EntityInput{Name: "!!!"}, failures.KindInvalidInput},
+		{"color that is not a hex value", EntityInput{Name: "Acme", Color: "teal"}, failures.KindInvalidInput},
+		{"renaming onto another entity", EntityInput{ID: side.ID, Name: "PPFA"}, failures.KindNameTaken},
+		{"taking the key of another entity", EntityInput{ID: side.ID, Name: "Side Projects", OrgKey: "ppfa"}, failures.KindNameTaken},
+		{"entity that no longer exists", EntityInput{ID: "no-such-entity", Name: "Ghost"}, failures.KindNotFound},
 	}
 	for _, scenario := range refused {
 		t.Run(scenario.label, func(t *testing.T) {
-			_, err := service.SaveCompany(change(dossier), scenario.input)
+			_, err := service.SaveEntity(change(dossier), scenario.input)
 			requireKind(t, err, scenario.wanted)
-			if dossier.Count(`SELECT COUNT(*) FROM companies`) != 2 {
+			if dossier.Count(`SELECT COUNT(*) FROM entities`) != 2 {
 				t.Fatalf("a refused save changed the list")
 			}
 		})
@@ -1101,19 +1101,19 @@ func TestCompanyNamesKeysAndDeletion(t *testing.T) {
 
 	// A rename keeps the identifier and the key, and touches no file.
 	before := sidecarContents(t, dossier, inheriting.FolderPath, inheriting.FolderPath+"/Meetings", explicit.FolderPath)
-	renamed, err := service.SaveCompany(domain.Mutation{WorkspaceID: dossier.Session.WorkspaceID, ExpectedRevision: ppfa.Revision},
-		CompanyInput{ID: ppfa.ID, Name: "Planned Parenthood", Color: "#9B59B6"})
+	renamed, err := service.SaveEntity(domain.Mutation{WorkspaceID: dossier.Session.WorkspaceID, ExpectedRevision: ppfa.Revision},
+		EntityInput{ID: ppfa.ID, Name: "Planned Parenthood", Color: "#9B59B6"})
 	if err != nil {
-		t.Fatalf("renaming the company: %v", err)
+		t.Fatalf("renaming the entity: %v", err)
 	}
 	if renamed.ID != ppfa.ID || renamed.OrgKey != "ppfa" || renamed.Name != "Planned Parenthood" || renamed.Revision != ppfa.Revision+1 {
-		t.Fatalf("unexpected renamed company: %+v", renamed)
+		t.Fatalf("unexpected renamed entity: %+v", renamed)
 	}
 	requireUnchanged(t, dossier, before)
 
 	// An edit made on a stale copy is refused.
-	_, err = service.SaveCompany(domain.Mutation{WorkspaceID: dossier.Session.WorkspaceID, ExpectedRevision: ppfa.Revision},
-		CompanyInput{ID: ppfa.ID, Name: "Stale edit"})
+	_, err = service.SaveEntity(domain.Mutation{WorkspaceID: dossier.Session.WorkspaceID, ExpectedRevision: ppfa.Revision},
+		EntityInput{ID: ppfa.ID, Name: "Stale edit"})
 	requireKind(t, err, failures.KindRevisionConflict)
 
 	// The new color reaches the projects that inherit it, not the explicit one.
@@ -1124,47 +1124,47 @@ func TestCompanyNamesKeysAndDeletion(t *testing.T) {
 		t.Fatalf("the explicit color was lost: %+v", project)
 	}
 
-	// A new key is carried into every sidecar of the company's projects.
-	if _, err := service.SaveCompany(change(dossier), CompanyInput{ID: ppfa.ID, Name: "Planned Parenthood", OrgKey: "planned-parenthood", Color: "#9B59B6"}); err != nil {
+	// A new key is carried into every sidecar of the entity's projects.
+	if _, err := service.SaveEntity(change(dossier), EntityInput{ID: ppfa.ID, Name: "Planned Parenthood", OrgKey: "planned-parenthood", Color: "#9B59B6"}); err != nil {
 		t.Fatalf("changing the key: %v", err)
 	}
 	for _, folder := range []string{inheriting.FolderPath, inheriting.FolderPath + "/Meetings", explicit.FolderPath} {
 		if key := propertiesAt(t, dossier, folder).OrgKey; key != "planned-parenthood" {
-			t.Fatalf("%s links the company as %q", folder, key)
+			t.Fatalf("%s links the entity as %q", folder, key)
 		}
 	}
 
-	// A company with projects is not deleted until they are reassigned.
-	requireKind(t, service.DeleteCompany(change(dossier), ppfa.ID, ""), failures.KindInUse)
-	requireKind(t, service.DeleteCompany(change(dossier), ppfa.ID, ppfa.ID), failures.KindInvalidInput)
-	requireKind(t, service.DeleteCompany(change(dossier), ppfa.ID, "no-such-company"), failures.KindNotFound)
-	if dossier.Count(`SELECT COUNT(*) FROM companies`) != 2 || mustProject(t, service, inheriting.Project.ID).Company == nil {
+	// An entity with projects is not deleted until they are reassigned.
+	requireKind(t, service.DeleteEntity(change(dossier), ppfa.ID, ""), failures.KindInUse)
+	requireKind(t, service.DeleteEntity(change(dossier), ppfa.ID, ppfa.ID), failures.KindInvalidInput)
+	requireKind(t, service.DeleteEntity(change(dossier), ppfa.ID, "no-such-entity"), failures.KindNotFound)
+	if dossier.Count(`SELECT COUNT(*) FROM entities`) != 2 || mustProject(t, service, inheriting.Project.ID).Entity == nil {
 		t.Fatalf("a refused deletion changed the catalog")
 	}
-	if err := service.DeleteCompany(change(dossier), ppfa.ID, side.ID); err != nil {
+	if err := service.DeleteEntity(change(dossier), ppfa.ID, side.ID); err != nil {
 		t.Fatalf("deleting with a reassignment: %v", err)
 	}
 	for _, created := range []ProjectCreated{inheriting, explicit} {
-		if owner := mustProject(t, service, created.Project.ID).Company; owner == nil || owner.ID != side.ID {
+		if owner := mustProject(t, service, created.Project.ID).Entity; owner == nil || owner.ID != side.ID {
 			t.Fatalf("%s was not reassigned: %+v", created.FolderPath, owner)
 		}
 	}
 	requireConverged(t, dossier, inheriting.FolderPath, inheriting.FolderPath+"/Meetings")
 	if key := propertiesAt(t, dossier, inheriting.FolderPath+"/Meetings").OrgKey; key != "side-projects" {
-		t.Fatalf("the sidecars link the company as %q", key)
+		t.Fatalf("the sidecars link the entity as %q", key)
 	}
-	if err := service.DeleteCompany(change(dossier), side.ID, "unassigned"); err != nil {
+	if err := service.DeleteEntity(change(dossier), side.ID, "unassigned"); err != nil {
 		t.Fatalf("deleting and unassigning: %v", err)
 	}
-	if dossier.Count(`SELECT COUNT(*) FROM companies`) != 0 {
-		t.Fatalf("the companies were not deleted")
+	if dossier.Count(`SELECT COUNT(*) FROM entities`) != 0 {
+		t.Fatalf("the entities were not deleted")
 	}
 	for _, folder := range []string{inheriting.FolderPath, inheriting.FolderPath + "/Meetings", explicit.FolderPath} {
 		if _, found := documentAt(t, dossier, folder).Value(sidecar.FieldOrg); found {
-			t.Fatalf("%s still links a deleted company", folder)
+			t.Fatalf("%s still links a deleted entity", folder)
 		}
 	}
-	if project := mustProject(t, service, inheriting.Project.ID); project.Company != nil || project.Color != domain.DefaultProjectColor {
+	if project := mustProject(t, service, inheriting.Project.ID); project.Entity != nil || project.Color != domain.DefaultProjectColor {
 		t.Fatalf("an unassigned project must fall back to teal: %+v", project)
 	}
 }
@@ -1172,8 +1172,8 @@ func TestCompanyNamesKeysAndDeletion(t *testing.T) {
 func TestA19TagRenameAndMergeRewriteSidecars(t *testing.T) {
 	dossier, service := openCatalog(t)
 	session := dossier.Session
-	company := mustSaveCompany(t, dossier, service, CompanyInput{Name: "PPFA", IsDefault: true})
-	ledger := mustCreateProject(t, dossier, service, ProjectInput{Name: "Ledger", CompanyID: company.ID, Tags: []string{"Finance", "Reporting"}})
+	entity := mustSaveEntity(t, dossier, service, EntityInput{Name: "PPFA", IsDefault: true})
+	ledger := mustCreateProject(t, dossier, service, ProjectInput{Name: "Ledger", EntityID: entity.ID, Tags: []string{"Finance", "Reporting"}})
 	dashboards := mustCreateProject(t, dossier, service, ProjectInput{Name: "Dashboards", Tags: []string{"Reports"}})
 	closing := mustCreateProject(t, dossier, service, ProjectInput{Name: "Close", Tags: []string{"Reports", "Reporting", "Finance"}})
 	untagged := mustCreateProject(t, dossier, service, ProjectInput{Name: "Untagged"})
@@ -1285,17 +1285,17 @@ func TestA19TagRenameAndMergeRewriteSidecars(t *testing.T) {
 	requireStrings(t, "the tags of Ledger / Notes", propertiesAt(t, dossier, notes).Tags, "reporting")
 	requireStrings(t, "the tags of Close", propertiesAt(t, dossier, closing.FolderPath).Tags, "reporting")
 
-	// Archiving the default company leaves no default, never two.
-	if err := service.ArchiveCompany(change(dossier), company.ID, true); err != nil {
-		t.Fatalf("archiving the default company: %v", err)
+	// Archiving the default entity leaves no default, never two.
+	if err := service.ArchiveEntity(change(dossier), entity.ID, true); err != nil {
+		t.Fatalf("archiving the default entity: %v", err)
 	}
-	if dossier.Count(`SELECT COUNT(*) FROM companies WHERE is_default = 1`) != 0 {
-		t.Fatalf("an archived company is still the default")
+	if dossier.Count(`SELECT COUNT(*) FROM entities WHERE is_default = 1`) != 0 {
+		t.Fatalf("an archived entity is still the default")
 	}
-	if owner := mustProject(t, service, ledger.Project.ID).Company; owner == nil || owner.ID != company.ID || !owner.Archived {
-		t.Fatalf("the project lost its archived company: %+v", owner)
+	if owner := mustProject(t, service, ledger.Project.ID).Entity; owner == nil || owner.ID != entity.ID || !owner.Archived {
+		t.Fatalf("the project lost its archived entity: %+v", owner)
 	}
-	requireKind(t, service.SetDefaultCompany(change(dossier), company.ID), failures.KindInvalidInput)
+	requireKind(t, service.SetDefaultEntity(change(dossier), entity.ID), failures.KindInvalidInput)
 }
 
 func TestTagLabelsAreUniqueAfterNormalization(t *testing.T) {
@@ -1348,8 +1348,8 @@ func TestTagLabelsAreUniqueAfterNormalization(t *testing.T) {
 func TestAdoptionImportsLegacyFrontmatter(t *testing.T) {
 	dossier, service := openCatalog(t)
 	session := dossier.Session
-	// The default company must never be applied to existing work.
-	mustSaveCompany(t, dossier, service, CompanyInput{Name: "CX", IsDefault: true})
+	// The default entity must never be applied to existing work.
+	mustSaveEntity(t, dossier, service, EntityInput{Name: "CX", IsDefault: true})
 
 	const warehouse = "projects/[ES-785] Data Warehouse"
 	const warehouseHomepage = "---\ntype: project\norg: \"[[orgs/ppfa|PPFA]]\"\nstatus: [In Progress]\npriority: [High]\n" +
@@ -1415,8 +1415,8 @@ func TestAdoptionImportsLegacyFrontmatter(t *testing.T) {
 		adopted.Ticket != "ES-785" || adopted.Repo != "~/Work/warehouse" || adopted.Personal || adopted.Initial != "D" {
 		t.Fatalf("unexpected adopted project: %+v", adopted)
 	}
-	if adopted.Company == nil || adopted.Company.OrgKey != "ppfa" || adopted.Company.Name != "Planned Parenthood" {
-		t.Fatalf("the org link was not resolved to the imported company: %+v", adopted.Company)
+	if adopted.Entity == nil || adopted.Entity.OrgKey != "ppfa" || adopted.Entity.Name != "Planned Parenthood" {
+		t.Fatalf("the org link was not resolved to the imported entity: %+v", adopted.Entity)
 	}
 	requireStrings(t, "the adopted tags", tagKeysOf(adopted), "finance", "reporting")
 	requireStrings(t, "the adopted aliases", adopted.Aliases, "DW")
@@ -1436,10 +1436,10 @@ func TestAdoptionImportsLegacyFrontmatter(t *testing.T) {
 		t.Fatalf("the sidecar and the catalog disagree on the identifier")
 	}
 
-	// No employer from a ticket prefix, no default company.
+	// No employer from a ticket prefix, no default entity.
 	inferred := byPath[ticketOnly]
-	if inferred.Company != nil || inferred.Ticket != "PPFA-12" || inferred.Status != domain.StatusActive {
-		t.Fatalf("the company must stay unassigned: %+v", inferred)
+	if inferred.Entity != nil || inferred.Ticket != "PPFA-12" || inferred.Status != domain.StatusActive {
+		t.Fatalf("the entity must stay unassigned: %+v", inferred)
 	}
 	if _, found := documentAt(t, dossier, ticketOnly).Value(sidecar.FieldOrg); found {
 		t.Fatalf("an org was written for a project that names none")
@@ -1447,7 +1447,7 @@ func TestAdoptionImportsLegacyFrontmatter(t *testing.T) {
 
 	// An unknown status is kept for review, not guessed.
 	garden := byPath[someday]
-	if garden.Status != domain.StatusActive || garden.Custom[sidecar.LegacyStatusField] != "someday-maybe" || !garden.Personal || garden.Company != nil {
+	if garden.Status != domain.StatusActive || garden.Custom[sidecar.LegacyStatusField] != "someday-maybe" || !garden.Personal || garden.Entity != nil {
 		t.Fatalf("unexpected project with a legacy status: %+v", garden)
 	}
 
@@ -1493,8 +1493,8 @@ func TestAdoptionImportsLegacyFrontmatter(t *testing.T) {
 	if dossier.Count(`SELECT COUNT(*) FROM projects`) != len(result.Enrolled) || byPath[warehouse].ID != propertiesAt(t, dossier, warehouse).ProjectID {
 		t.Fatalf("adopting again made other projects")
 	}
-	if dossier.Count(`SELECT COUNT(*) FROM companies`) != 2 {
-		t.Fatalf("expected the default company and the imported one only")
+	if dossier.Count(`SELECT COUNT(*) FROM entities`) != 2 {
+		t.Fatalf("expected the default entity and the imported one only")
 	}
 }
 
@@ -1554,7 +1554,7 @@ func TestAdoptionStopsAtAnotherProjectAndNeverWritesReadOnly(t *testing.T) {
 		if len(result.Enrolled) != 0 || dossier.Exists(sidecarOf("projects/Garden")) {
 			t.Fatalf("a read-only session adopted a folder: %+v", result)
 		}
-		if dossier.Count(`SELECT COUNT(*) FROM projects`)+dossier.Count(`SELECT COUNT(*) FROM companies`) != 0 {
+		if dossier.Count(`SELECT COUNT(*) FROM projects`)+dossier.Count(`SELECT COUNT(*) FROM entities`) != 0 {
 			t.Fatalf("a read-only session changed the catalog")
 		}
 	})
@@ -1669,7 +1669,7 @@ func TestIconIsNormalizedAndDeduplicated(t *testing.T) {
 		}
 	}
 
-	// Icons are used by projects and companies; one nothing references is
+	// Icons are used by projects and entities; one nothing references is
 	// deleted on the next start, a referenced one never.
 	created := mustCreateProject(t, dossier, service, ProjectInput{Name: "Annual planning", IconID: asset.ID})
 	if created.Project.IconAddress != asset.Address || propertiesAt(t, dossier, created.FolderPath).Icon != asset.ID {
@@ -1679,9 +1679,9 @@ func TestIconIsNormalizedAndDeduplicated(t *testing.T) {
 	if dossier.Count(`SELECT COUNT(*) FROM assets WHERE id = ?`, asset.ID) != 1 || dossier.Count(`SELECT COUNT(*) FROM assets`) != 1 {
 		t.Fatalf("expected the referenced icon alone to remain")
 	}
-	company := mustSaveCompany(t, dossier, service, CompanyInput{Name: "PPFA", IconID: asset.ID})
-	if company.IconAddress != asset.Address {
-		t.Fatalf("the company does not carry its icon: %+v", company)
+	entity := mustSaveEntity(t, dossier, service, EntityInput{Name: "PPFA", IconID: asset.ID})
+	if entity.IconAddress != asset.Address {
+		t.Fatalf("the entity does not carry its icon: %+v", entity)
 	}
 	// Removing the icon from the project drops the key from its sidecar.
 	input := formOf(mustProject(t, service, created.Project.ID))
@@ -1692,7 +1692,7 @@ func TestIconIsNormalizedAndDeduplicated(t *testing.T) {
 	}
 	service.Recover(dossier.Session)
 	if dossier.Count(`SELECT COUNT(*) FROM assets WHERE id = ?`, asset.ID) != 1 {
-		t.Fatalf("an icon a company still uses was deleted")
+		t.Fatalf("an icon an entity still uses was deleted")
 	}
 
 	t.Run("read-only dossier stores nothing", func(t *testing.T) {
@@ -1708,10 +1708,10 @@ func TestIconIsNormalizedAndDeduplicated(t *testing.T) {
 func TestMoveBetweenProjectsReplacesInheritedFields(t *testing.T) {
 	dossier, service := openCatalog(t)
 	session := dossier.Session
-	ppfa := mustSaveCompany(t, dossier, service, CompanyInput{Name: "PPFA"})
-	side := mustSaveCompany(t, dossier, service, CompanyInput{Name: "Side Projects"})
-	alpha := mustCreateProject(t, dossier, service, ProjectInput{Name: "Alpha", CompanyID: ppfa.ID, Tags: []string{"Finance", "Reporting"}})
-	beta := mustCreateProject(t, dossier, service, ProjectInput{Name: "Beta", CompanyID: side.ID, Personal: true, Tags: []string{"Garden"}})
+	ppfa := mustSaveEntity(t, dossier, service, EntityInput{Name: "PPFA"})
+	side := mustSaveEntity(t, dossier, service, EntityInput{Name: "Side Projects"})
+	alpha := mustCreateProject(t, dossier, service, ProjectInput{Name: "Alpha", EntityID: ppfa.ID, Tags: []string{"Finance", "Reporting"}})
+	beta := mustCreateProject(t, dossier, service, ProjectInput{Name: "Beta", EntityID: side.ID, Personal: true, Tags: []string{"Garden"}})
 	const branch, deep = "projects/Alpha/Branch", "projects/Alpha/Branch/Deep"
 	dossier.Mkdir(deep)
 	dossier.Mkdir("projects/Alpha/Other")
@@ -1789,11 +1789,11 @@ func TestMoveBetweenProjectsReplacesInheritedFields(t *testing.T) {
 			}
 		})
 	}
-	// The preview shows what the branch would take: company, personal, tags.
+	// The preview shows what the branch would take: entity, personal, tags.
 	impact, err := service.MoveImpact(session, branch, true, "projects/Beta", "Branch")
-	if err != nil || impact.SourceProject.Company.ID != ppfa.ID || impact.TargetProject.Company.ID != side.ID ||
+	if err != nil || impact.SourceProject.Entity.ID != ppfa.ID || impact.TargetProject.Entity.ID != side.ID ||
 		impact.SourceProject.Personal || !impact.TargetProject.Personal {
-		t.Fatalf("the preview lacks the company and personal status of both sides: %+v (%v)", impact, err)
+		t.Fatalf("the preview lacks the entity and personal status of both sides: %+v (%v)", impact, err)
 	}
 
 	// Into another project: the whole branch takes its identifier and fields,

@@ -95,6 +95,11 @@ func New(t testing.TB, configure ...Option) *Dossier {
 	if err != nil {
 		t.Fatalf("opening the catalog: %v", err)
 	}
+	// Feature tests start from an empty entity list; the seeded "Personal"
+	// default is tested with the migrations.
+	if _, err := catalog.Exec(`DELETE FROM entities`); err != nil {
+		t.Fatalf("emptying the entities: %v", err)
+	}
 	local, err := database.Open(files.LocalFile(), database.SchemaLocal)
 	if err != nil {
 		t.Fatalf("opening the local database: %v", err)

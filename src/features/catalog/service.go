@@ -1,4 +1,4 @@
-// Package catalog owns the companies, the tags and the projects of a
+// Package catalog owns the entities, the tags and the projects of a
 // dossier: their records in the catalog, the "_.md" sidecars that carry
 // project properties into every folder, and the repair of those sidecars
 // when a folder or a file changes behind the app's back.
@@ -20,7 +20,7 @@ import (
 // DefaultTagColor is the colour of a tag created inline.
 const DefaultTagColor = "#5B5BD6"
 
-// Swatches are the six colours offered for projects, companies and tags.
+// Swatches are the six colours offered for projects, entities and tags.
 var Swatches = []string{"#087565", "#4A55D9", "#9B59B6", "#C0443A", "#C8851B", "#526774"}
 
 // Service is bound to the frontend as Catalog.

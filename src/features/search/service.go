@@ -42,9 +42,9 @@ const (
 // Filters narrow a search. Categories combine with AND; the values inside
 // one category combine with OR.
 type Filters struct {
-	Projects  []string `json:"projects"`
-	Companies []string `json:"companies"`
-	Tags      []string `json:"tags"`
+	Projects []string `json:"projects"`
+	Entities []string `json:"entities"`
+	Tags     []string `json:"tags"`
 	// Personal is "yes", "no" or empty for both.
 	Personal string `json:"personal"`
 	// Types are file categories: note, document, data, image, media,
@@ -56,7 +56,7 @@ type Filters struct {
 
 // Empty reports whether no filter is set.
 func (filters Filters) Empty() bool {
-	return len(filters.Projects)+len(filters.Companies)+len(filters.Tags)+len(filters.Types) == 0 &&
+	return len(filters.Projects)+len(filters.Entities)+len(filters.Tags)+len(filters.Types) == 0 &&
 		filters.Personal == "" && filters.Folder == ""
 }
 
@@ -111,10 +111,10 @@ type FacetOption struct {
 
 // Facets are the values the filters offer.
 type Facets struct {
-	Projects  []FacetOption `json:"projects"`
-	Companies []FacetOption `json:"companies"`
-	Tags      []FacetOption `json:"tags"`
-	Types     []FacetOption `json:"types"`
+	Projects []FacetOption `json:"projects"`
+	Entities []FacetOption `json:"entities"`
+	Tags     []FacetOption `json:"tags"`
+	Types    []FacetOption `json:"types"`
 }
 
 // Service is bound to the frontend as Search.
@@ -134,20 +134,20 @@ var categoryLabels = map[filetypes.Category]string{
 	filetypes.CategoryArchive: "Archives", filetypes.CategoryOther: "Other",
 }
 
-// Facets returns the projects, companies, tags and file types to filter on.
+// Facets returns the projects, entities, tags and file types to filter on.
 func (service *Service) Facets() (Facets, error) {
 	current, err := service.holder.Current()
 	if err != nil {
 		return Facets{}, err
 	}
-	facets := Facets{Projects: []FacetOption{}, Companies: []FacetOption{}, Tags: []FacetOption{}, Types: []FacetOption{}}
+	facets := Facets{Projects: []FacetOption{}, Entities: []FacetOption{}, Tags: []FacetOption{}, Types: []FacetOption{}}
 	queries := []struct {
 		target *[]FacetOption
 		query  string
 	}{
 		{&facets.Projects, `SELECT p.id, p.display_name, COALESCE(p.color, c.color, '` + domain.DefaultProjectColor + `')
-			FROM projects p LEFT JOIN companies c ON c.id = p.company_id WHERE p.state = 'enrolled' ORDER BY p.display_name COLLATE NOCASE`},
-		{&facets.Companies, `SELECT id, name, color FROM companies ORDER BY archived_at IS NOT NULL, name_key`},
+			FROM projects p LEFT JOIN entities c ON c.id = p.entity_id WHERE p.state = 'enrolled' ORDER BY p.display_name COLLATE NOCASE`},
+		{&facets.Entities, `SELECT id, name, color FROM entities ORDER BY archived_at IS NOT NULL, name_key`},
 		{&facets.Tags, `SELECT id, label, color FROM tags ORDER BY key`},
 	}
 	for _, facet := range queries {
@@ -478,11 +478,11 @@ func placeholders(count int) string {
 }
 
 type projectScope struct {
-	name      string
-	color     string
-	companyID string
-	personal  bool
-	tags      map[string]bool
+	name     string
+	color    string
+	entityID string
+	personal bool
+	tags     map[string]bool
 }
 
 // scope is what the filters need to know about projects.
@@ -496,14 +496,14 @@ type scope struct {
 func loadScope(current *session.Session) (scope, error) {
 	loaded := scope{projects: map[string]projectScope{}, extra: map[int64][]string{}}
 	rows, err := current.Catalog.Query(`SELECT p.id, p.display_name, COALESCE(p.color, c.color, '` + domain.DefaultProjectColor + `'),
-		COALESCE(p.company_id, ''), p.personal FROM projects p LEFT JOIN companies c ON c.id = p.company_id`)
+		COALESCE(p.entity_id, ''), p.personal FROM projects p LEFT JOIN entities c ON c.id = p.entity_id`)
 	if err != nil {
 		return loaded, err
 	}
 	for rows.Next() {
 		var identifier string
 		project := projectScope{tags: map[string]bool{}}
-		if err := rows.Scan(&identifier, &project.name, &project.color, &project.companyID, &project.personal); err != nil {
+		if err := rows.Scan(&identifier, &project.name, &project.color, &project.entityID, &project.personal); err != nil {
 			rows.Close()
 			return loaded, err
 		}
@@ -594,8 +594,8 @@ func matches(current *session.Session, filters Filters, found *candidate, loaded
 	if len(filters.Projects) > 0 && !anyOf(projectIDs, func(identifier string) bool { return contains(filters.Projects, identifier) }) {
 		return false
 	}
-	if len(filters.Companies) > 0 && !anyOf(projectIDs, func(identifier string) bool {
-		return contains(filters.Companies, loaded.projects[identifier].companyID)
+	if len(filters.Entities) > 0 && !anyOf(projectIDs, func(identifier string) bool {
+		return contains(filters.Entities, loaded.projects[identifier].entityID)
 	}) {
 		return false
 	}

@@ -3,7 +3,7 @@ import { Service as Settings } from '@backend/features/settings';
 import { UiStore, type SettingsSection } from '@core/ui-store';
 import { Icon, type IconName } from '@shared/icon';
 import { AppearanceSettings } from './appearance-settings';
-import { CompaniesSettings } from './companies-settings';
+import { EntitiesSettings } from './entities-settings';
 import { FilesSettings } from './files-settings';
 import { GeneralSettings } from './general-settings';
 import { TagsSettings } from './tags-settings';
@@ -32,11 +32,11 @@ const SECTIONS: SectionEntry[] = [
     description: 'Choose what appears in this dossier and how files are processed.',
   },
   {
-    key: 'companies',
-    label: 'Companies',
+    key: 'entities',
+    label: 'Entities',
     icon: 'buildings',
-    title: 'Companies',
-    description: 'Keep the flat list of companies that projects belong to.',
+    title: 'Entities',
+    description: 'Keep the flat list of entities that projects belong to.',
   },
   {
     key: 'tags',
@@ -66,7 +66,7 @@ const SECTIONS: SectionEntry[] = [
     Icon,
     GeneralSettings,
     FilesSettings,
-    CompaniesSettings,
+    EntitiesSettings,
     TagsSettings,
     AppearanceSettings,
   ],
@@ -120,8 +120,8 @@ const SECTIONS: SectionEntry[] = [
           @case ('files') {
             <app-files-settings />
           }
-          @case ('companies') {
-            <app-companies-settings />
+          @case ('entities') {
+            <app-entities-settings />
           }
           @case ('tags') {
             <app-tags-settings />

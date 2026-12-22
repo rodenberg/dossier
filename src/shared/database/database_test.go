@@ -18,7 +18,7 @@ var allSchemas = []Schema{SchemaCatalog, SchemaLocal, SchemaDevice}
 // expectedTables are the tables of the logical schema each database holds.
 var expectedTables = map[Schema][]string{
 	SchemaCatalog: {
-		"workspace", "settings", "assets", "companies", "tags", "projects", "project_aliases", "project_tags",
+		"workspace", "settings", "assets", "entities", "tags", "projects", "project_aliases", "project_tags",
 		"folders", "folder_context", "files", "file_tags", "file_projects", "links", "pdf_pairs", "inbox_items", "scan_runs",
 	},
 	SchemaLocal:  {"search_documents", "scan_seen", "coverage", "jobs", "operations", "operation_steps", "activity"},
@@ -189,23 +189,24 @@ func TestCatalogEnforcesIntegrity(t *testing.T) {
 	mustExec(t, connection, `INSERT INTO settings (key, value, updated_at) VALUES ('inbox.show', 'false', ?)`, now)
 	expectRefused(t, connection, "settings hold JSON", `INSERT INTO settings (key, value, updated_at) VALUES ('broken', '{not json', ?)`, now)
 
-	mustExec(t, connection, `INSERT INTO companies (id, org_key, name, name_key, color, is_default) VALUES ('c1', 'ppfa', 'PPFA', 'ppfa', '#087565', 1)`)
-	mustExec(t, connection, `INSERT INTO companies (id, org_key, name, name_key, color) VALUES ('c2', 'acme', 'Acme', 'acme', '#112233')`)
-	expectRefused(t, connection, "one default company",
-		`INSERT INTO companies (id, org_key, name, name_key, color, is_default) VALUES ('c3', 'other', 'Other', 'other', '#112233', 1)`)
-	expectRefused(t, connection, "one default company", `UPDATE companies SET is_default = 1 WHERE id = 'c2'`)
-	expectRefused(t, connection, "an archived company cannot be the default", `UPDATE companies SET archived_at = ? WHERE id = 'c1'`, now)
-	expectRefused(t, connection, "unique company key",
-		`INSERT INTO companies (id, org_key, name, name_key, color) VALUES ('c4', 'ppfa', 'Again', 'again', '#112233')`)
-	expectRefused(t, connection, "unique company name after normalization",
-		`INSERT INTO companies (id, org_key, name, name_key, color) VALUES ('c5', 'ppfa-2', 'ppfa', 'ppfa', '#112233')`)
-	expectRefused(t, connection, "a company needs a name",
-		`INSERT INTO companies (id, org_key, name, name_key, color) VALUES ('c6', 'blank', '', 'blank', '#112233')`)
+	mustExec(t, connection, `DELETE FROM entities`)
+	mustExec(t, connection, `INSERT INTO entities (id, org_key, name, name_key, color, is_default) VALUES ('c1', 'ppfa', 'PPFA', 'ppfa', '#087565', 1)`)
+	mustExec(t, connection, `INSERT INTO entities (id, org_key, name, name_key, color) VALUES ('c2', 'acme', 'Acme', 'acme', '#112233')`)
+	expectRefused(t, connection, "one default entity",
+		`INSERT INTO entities (id, org_key, name, name_key, color, is_default) VALUES ('c3', 'other', 'Other', 'other', '#112233', 1)`)
+	expectRefused(t, connection, "one default entity", `UPDATE entities SET is_default = 1 WHERE id = 'c2'`)
+	expectRefused(t, connection, "an archived entity cannot be the default", `UPDATE entities SET archived_at = ? WHERE id = 'c1'`, now)
+	expectRefused(t, connection, "unique entity key",
+		`INSERT INTO entities (id, org_key, name, name_key, color) VALUES ('c4', 'ppfa', 'Again', 'again', '#112233')`)
+	expectRefused(t, connection, "unique entity name after normalization",
+		`INSERT INTO entities (id, org_key, name, name_key, color) VALUES ('c5', 'ppfa-2', 'ppfa', 'ppfa', '#112233')`)
+	expectRefused(t, connection, "an entity needs a name",
+		`INSERT INTO entities (id, org_key, name, name_key, color) VALUES ('c6', 'blank', '', 'blank', '#112233')`)
 	for _, color := range []string{"087565", "#0875", "#08756G", "green", "#0875655"} {
 		expectRefused(t, connection, "swatch shape "+color,
-			`INSERT INTO companies (id, org_key, name, name_key, color) VALUES ('c7', 'swatch', 'Swatch', 'swatch', ?)`, color)
+			`INSERT INTO entities (id, org_key, name, name_key, color) VALUES ('c7', 'swatch', 'Swatch', 'swatch', ?)`, color)
 	}
-	expectRefused(t, connection, "boolean flags", `UPDATE companies SET is_default = 2 WHERE id = 'c2'`)
+	expectRefused(t, connection, "boolean flags", `UPDATE entities SET is_default = 2 WHERE id = 'c2'`)
 
 	mustExec(t, connection, `INSERT INTO tags (id, key, label, color) VALUES ('t1', 'finance', 'Finance', '#087565')`)
 	expectRefused(t, connection, "unique tag key", `INSERT INTO tags (id, key, label, color) VALUES ('t2', 'finance', 'finance', '#087565')`)
@@ -220,7 +221,7 @@ func TestCatalogEnforcesIntegrity(t *testing.T) {
 	expectRefused(t, connection, "a folder needs an existing parent",
 		`INSERT INTO folders (id, parent_id, path, path_key) VALUES ('f4', 'missing', 'x', 'x')`)
 
-	mustExec(t, connection, `INSERT INTO projects (id, root_folder_id, display_name, company_id) VALUES ('p1', 'f1', 'Annual planning', 'c1')`)
+	mustExec(t, connection, `INSERT INTO projects (id, root_folder_id, display_name, entity_id) VALUES ('p1', 'f1', 'Annual planning', 'c1')`)
 	expectRefused(t, connection, "one project per root folder",
 		`INSERT INTO projects (id, root_folder_id, display_name) VALUES ('p2', 'f1', 'Second')`)
 	expectRefused(t, connection, "status values", `UPDATE projects SET status = 'someday' WHERE id = 'p1'`)
@@ -228,9 +229,9 @@ func TestCatalogEnforcesIntegrity(t *testing.T) {
 	expectRefused(t, connection, "project swatch shape", `UPDATE projects SET color = 'teal' WHERE id = 'p1'`)
 	expectRefused(t, connection, "custom properties hold JSON", `UPDATE projects SET custom_json = 'nope' WHERE id = 'p1'`)
 	expectRefused(t, connection, "a project needs a name", `UPDATE projects SET display_name = '' WHERE id = 'p1'`)
-	expectRefused(t, connection, "a project needs an existing company", `UPDATE projects SET company_id = 'missing' WHERE id = 'p1'`)
-	// A referenced company cannot be deleted from under its projects.
-	expectRefused(t, connection, "a referenced company is kept", `DELETE FROM companies WHERE id = 'c1'`)
+	expectRefused(t, connection, "a project needs an existing entity", `UPDATE projects SET entity_id = 'missing' WHERE id = 'p1'`)
+	// A referenced entity cannot be deleted from under its projects.
+	expectRefused(t, connection, "a referenced entity is kept", `DELETE FROM entities WHERE id = 'c1'`)
 
 	mustExec(t, connection, `INSERT INTO files (id, folder_id, path, path_key, name, size, mtime_ns, md5, indexed_at)
 		VALUES (1, 'f1', 'projects/a.md', 'projects/a.md', 'a.md', 0, 1, ?, ?)`, md5, now)
@@ -842,5 +843,48 @@ func TestStoredTimesSortAndRoundTrip(t *testing.T) {
 		if parsed := ParseTime(malformed); !parsed.IsZero() {
 			t.Errorf("ParseTime(%q) = %v, want the zero time", malformed, parsed)
 		}
+	}
+}
+
+func TestCompaniesBecomeEntitiesWithPersonalAsDefault(t *testing.T) {
+	cases := map[string]string{
+		"without a Personal record": "",
+		"with an archived Personal record": `INSERT INTO companies (id, org_key, name, name_key, color, archived_at)
+			VALUES ('mine', 'personal', 'Personal', 'personal', '#112233', '2026-12-01T00:00:00Z')`,
+	}
+	for name, extra := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "catalog.db")
+			old, err := sql.Open("sqlite", path+connectionOptions)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mustExec(t, old, `CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, checksum TEXT NOT NULL DEFAULT '', applied_at TEXT NOT NULL DEFAULT '')`)
+			for _, migration := range []string{"0001_catalog.sql", "0002_people_and_inbox.sql"} {
+				if err := applyMigration(old, "migrations/catalog/"+migration); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mustExec(t, old, `INSERT INTO companies (id, org_key, name, name_key, color, is_default) VALUES ('c1', 'ppfa', 'PPFA', 'ppfa', '#087565', 1)`)
+			mustExec(t, old, `INSERT INTO projects (id, display_name, company_id) VALUES ('p1', 'Atlas', 'c1')`)
+			if extra != "" {
+				mustExec(t, old, extra)
+			}
+			old.Close()
+
+			upgraded := openAt(t, path, SchemaCatalog)
+			defer upgraded.Close()
+			var entityID, defaultKey string
+			var total int
+			if err := upgraded.QueryRow(`SELECT entity_id FROM projects WHERE id = 'p1'`).Scan(&entityID); err != nil || entityID != "c1" {
+				t.Errorf("the project has entity %q (%v)", entityID, err)
+			}
+			if err := upgraded.QueryRow(`SELECT org_key FROM entities WHERE is_default = 1 AND archived_at IS NULL`).Scan(&defaultKey); err != nil || defaultKey != "personal" {
+				t.Errorf("the default is %q (%v)", defaultKey, err)
+			}
+			if err := upgraded.QueryRow(`SELECT COUNT(*) FROM entities`).Scan(&total); err != nil || total != 2 {
+				t.Errorf("%d entities (%v), want 2", total, err)
+			}
+		})
 	}
 }

@@ -371,7 +371,9 @@ export class FolderTree {
   private typed = '';
   private typedAt = 0;
   private readonly selectedPath = computed(() =>
-    this.view.target()?.kind === 'review' ? undefined : this.tree.selection()?.path,
+    ['review', 'inbox'].includes(this.view.target()?.kind ?? '')
+      ? undefined
+      : this.tree.selection()?.path,
   );
 
   protected readonly offset = signal(0);

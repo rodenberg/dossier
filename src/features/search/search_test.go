@@ -103,9 +103,9 @@ func (dossier *fixture) note(relativePath string, title string, body string) int
 	return identifier
 }
 
-func (dossier *fixture) company(identifier string, name string, color string) {
+func (dossier *fixture) entity(identifier string, name string, color string) {
 	dossier.T.Helper()
-	dossier.execute(`INSERT INTO companies (id, org_key, name, name_key, color) VALUES (?, ?, ?, ?, ?)`,
+	dossier.execute(`INSERT INTO entities (id, org_key, name, name_key, color) VALUES (?, ?, ?, ?, ?)`,
 		identifier, pathkeys.NameKey(name), name, pathkeys.NameKey(name), color)
 }
 
@@ -114,14 +114,14 @@ func (dossier *fixture) tag(identifier string, label string) {
 	dossier.execute(`INSERT INTO tags (id, key, label, color) VALUES (?, ?, ?, ?)`, identifier, pathkeys.NameKey(label), label, tagColor)
 }
 
-// project enrolls a folder as a project with its company and tags.
-func (dossier *fixture) project(identifier string, folder string, name string, companyID string, personal bool, tags ...string) {
+// project enrolls a folder as a project with its entity and tags.
+func (dossier *fixture) project(identifier string, folder string, name string, entityID string, personal bool, tags ...string) {
 	dossier.T.Helper()
-	var company any
-	if companyID != "" {
-		company = companyID
+	var entity any
+	if entityID != "" {
+		entity = entityID
 	}
-	dossier.execute(`INSERT INTO projects (id, display_name, company_id, personal) VALUES (?, ?, ?, ?)`, identifier, name, company, personal)
+	dossier.execute(`INSERT INTO projects (id, display_name, entity_id, personal) VALUES (?, ?, ?, ?)`, identifier, name, entity, personal)
 	for position, tagID := range tags {
 		dossier.execute(`INSERT INTO project_tags (project_id, tag_id, position) VALUES (?, ?, ?)`, identifier, tagID, position)
 	}
@@ -329,19 +329,19 @@ func TestQueryCharactersAreLiteral(t *testing.T) {
 
 func TestFiltersAndAcrossOrWithin(t *testing.T) {
 	const (
-		firstCompany, secondCompany = "company-one", "company-two"
-		firstTag, secondTag         = "tag-finance", "tag-reporting"
-		first, second, third        = "project-one", "project-two", "project-three"
-		firstColor, secondColor     = "#112233", "#AA0000"
+		firstEntity, secondEntity = "entity-one", "entity-two"
+		firstTag, secondTag       = "tag-finance", "tag-reporting"
+		first, second, third      = "project-one", "project-two", "project-three"
+		firstColor, secondColor   = "#112233", "#AA0000"
 	)
 	dossier := newFixture(t)
-	dossier.company(firstCompany, "PPFA", firstColor)
-	dossier.company(secondCompany, "CX", secondColor)
+	dossier.entity(firstEntity, "PPFA", firstColor)
+	dossier.entity(secondEntity, "CX", secondColor)
 	dossier.tag(firstTag, "Finance")
 	dossier.tag(secondTag, "Reporting")
-	dossier.project(first, "projects/One", "One", firstCompany, false, firstTag)
-	dossier.project(second, "projects/Two", "Two", secondCompany, true, secondTag)
-	dossier.project(third, "projects/Three", "Three", firstCompany, false, firstTag, secondTag)
+	dossier.project(first, "projects/One", "One", firstEntity, false, firstTag)
+	dossier.project(second, "projects/Two", "Two", secondEntity, true, secondTag)
+	dossier.project(third, "projects/Three", "Three", firstEntity, false, firstTag, secondTag)
 	dossier.belongs("projects/One/sub", first)
 
 	const (
@@ -376,9 +376,9 @@ func TestFiltersAndAcrossOrWithin(t *testing.T) {
 		{"either of two projects", "", Filters{Projects: []string{first, second}}, []string{plan, spec, deep, tagged, journal, photo, routed}},
 		{"project and type", "", Filters{Projects: []string{first}, Types: []string{"document"}}, []string{spec}},
 		{"either of two types", "", Filters{Types: []string{"note", "image"}}, []string{plan, deep, tagged, journal, photo, both, loose, routed}},
-		{"one company", "", Filters{Companies: []string{firstCompany}}, []string{plan, spec, deep, tagged, both}},
-		{"either of two companies", "", Filters{Companies: []string{firstCompany, secondCompany}}, []string{plan, spec, deep, tagged, journal, photo, both, routed}},
-		{"company and tag", "", Filters{Companies: []string{firstCompany}, Tags: []string{secondTag}}, []string{tagged, both}},
+		{"one entity", "", Filters{Entities: []string{firstEntity}}, []string{plan, spec, deep, tagged, both}},
+		{"either of two entities", "", Filters{Entities: []string{firstEntity, secondEntity}}, []string{plan, spec, deep, tagged, journal, photo, both, routed}},
+		{"entity and tag", "", Filters{Entities: []string{firstEntity}, Tags: []string{secondTag}}, []string{tagged, both}},
 		{"inherited tag", "", Filters{Tags: []string{firstTag}}, []string{plan, spec, deep, tagged, both}},
 		{"tag of the file or of its project", "", Filters{Tags: []string{secondTag}}, []string{tagged, journal, photo, both, routed}},
 		{"either of two tags", "", Filters{Tags: []string{firstTag, secondTag}}, []string{plan, spec, deep, tagged, journal, photo, both, routed}},
@@ -391,8 +391,8 @@ func TestFiltersAndAcrossOrWithin(t *testing.T) {
 		{"folder in another case", "", Filters{Folder: "PROJECTS/one"}, folderInOtherCase},
 		{"folder name prefix is not a folder", "", Filters{Folder: "projects/On"}, nil},
 		{"folder and type", "", Filters{Folder: "projects", Types: []string{"image", "document"}}, []string{spec, photo}},
-		{"project and another company", "", Filters{Projects: []string{first}, Companies: []string{secondCompany}}, nil},
-		{"every category at once", "", Filters{Projects: []string{first, third}, Companies: []string{firstCompany}, Tags: []string{secondTag},
+		{"project and another entity", "", Filters{Projects: []string{first}, Entities: []string{secondEntity}}, nil},
+		{"every category at once", "", Filters{Projects: []string{first, third}, Entities: []string{firstEntity}, Tags: []string{secondTag},
 			Personal: "no", Types: []string{"note"}, Folder: "projects"}, []string{tagged, both}},
 		{"unknown project", "", Filters{Projects: []string{"project-gone"}}, nil},
 		{"unknown type", "", Filters{Types: []string{"hologram"}}, nil},
@@ -427,7 +427,7 @@ func TestFiltersAndAcrossOrWithin(t *testing.T) {
 			t.Errorf("filters without values are not reported empty")
 		}
 		for _, filters := range []Filters{
-			{Projects: []string{first}}, {Companies: []string{firstCompany}}, {Tags: []string{firstTag}},
+			{Projects: []string{first}}, {Entities: []string{firstEntity}}, {Tags: []string{firstTag}},
 			{Types: []string{"note"}}, {Personal: "no"}, {Folder: "projects"},
 		} {
 			if filters.Empty() {
@@ -453,9 +453,9 @@ func TestFiltersAndAcrossOrWithin(t *testing.T) {
 		if !reflect.DeepEqual(facets.Projects, wantedProjects) {
 			t.Errorf("project filters are %+v, want %+v", facets.Projects, wantedProjects)
 		}
-		wantedCompanies := []FacetOption{{ID: secondCompany, Label: "CX", Color: secondColor}, {ID: firstCompany, Label: "PPFA", Color: firstColor}}
-		if !reflect.DeepEqual(facets.Companies, wantedCompanies) {
-			t.Errorf("company filters are %+v", facets.Companies)
+		wantedEntities := []FacetOption{{ID: secondEntity, Label: "CX", Color: secondColor}, {ID: firstEntity, Label: "PPFA", Color: firstColor}}
+		if !reflect.DeepEqual(facets.Entities, wantedEntities) {
+			t.Errorf("entity filters are %+v", facets.Entities)
 		}
 		wantedTags := []FacetOption{{ID: firstTag, Label: "Finance", Color: tagColor}, {ID: secondTag, Label: "Reporting", Color: tagColor}}
 		if !reflect.DeepEqual(facets.Tags, wantedTags) {

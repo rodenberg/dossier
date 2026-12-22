@@ -8,7 +8,7 @@ Dossier is a macOS desktop app for working with a folder of Markdown notes, PDFs
 
 Project work spreads across many files: a brief, meeting notes, a forecast spreadsheet, a vendor PDF. Deciding where each new file belongs takes more attention than it should. Dossier adds a light layer of project context on top of ordinary folders.
 
-- **Projects are folders.** Each project has a small properties file, so its company, status, tags and ticket apply to every subfolder under it. Change a tag once and the whole project picks it up.
+- **Projects are folders.** Each project has a small properties file, so its entity, status, tags and ticket apply to every subfolder under it. Change a tag once and the whole project picks it up.
 - **Reading comes first.** Markdown renders as a page. CSV and TSV open as read-only tables. PDFs, images, audio and video preview in place.
 - **Editing is simple.** Double-click a note to edit its text. Dossier saves only if the file has not changed on disk since you opened it, so another editor's changes are never overwritten.
 - **Incoming files wait for a decision.** A transcript that names its project is filed there automatically. Anything else waits in Needs review, with the reason and a destination picker.
@@ -37,7 +37,7 @@ One Mac writes a dossier at a time. Other Macs that open the same folder work re
 
 ### Projects and properties
 
-A project is a folder under the projects folder you choose during setup. Its properties file holds the company, status, priority, personal flag, tags, ticket, color and icon. Subfolders inherit those values, and new folders inside a project pick them up automatically. Updating a project's properties changes only the properties files, never the text of your notes.
+A project is a folder under the projects folder you choose during setup. Its properties file holds the entity, status, priority, personal flag, tags, ticket, color and icon. Subfolders inherit those values, and new folders inside a project pick them up automatically. Updating a project's properties changes only the properties files, never the text of your notes.
 
 ### Browse the tree
 
@@ -70,7 +70,7 @@ Escape closes the editor. If you have unsaved changes, Dossier asks before disca
 
 ### Search
 
-Command-K searches titles, headings, file names and the full text of notes. Exact title matches come first, then prefix matches, file names, and finally full-text relevance. Filters narrow results by project, company, tag, file type, personal flag and folder. Filters from different groups combine with AND, and values inside one group combine with OR.
+Command-K searches titles, headings, file names and the full text of notes. Exact title matches come first, then prefix matches, file names, and finally full-text relevance. Filters narrow results by project, entity, tag, file type, personal flag and folder. Filters from different groups combine with AND, and values inside one group combine with OR.
 
 ### Move, rename and organize
 
@@ -84,9 +84,21 @@ In **Properties**, save any project edits, then choose **Review Dataview homepag
 
 Files that arrive in the inbox folder are checked once they stop changing. Dossier reads routing information from JSON metadata or from YAML frontmatter at the top of a Markdown file. It accepts a project ID, a project path, an Obsidian project link, an exact project name or a namespaced project tag.
 
-A file is filed automatically only when every reference resolves to one active project. Otherwise it moves to `inbox/unknown/` and appears in **Needs review** with the reason. Dossier never invents a date, never rewrites a transcript and never sends content to a model. It does not learn routing rules from your corrections. An optional central meetings folder, off by default, can receive dated meetings.
+A file is filed automatically only when every reference resolves to one active project. Otherwise it moves to `inbox/unknown/` and appears in **Needs review** with the reason. Dossier never invents a date and never rewrites a transcript. It sends no content to a model unless you add an instructions rule (below). It does not learn routing rules from your corrections. An optional central meetings folder, off by default, can receive dated meetings.
 
 To file several items together, check the files, choose a folder and click **Move selected**. Review the final paths, including numbered names for collisions. Files that cannot be moved stay in the queue. A destination change after confirmation requires another review.
+
+The inbox never appears in the folder tree. The **Inbox** screen lists what is in it now, what was recently processed, with the people, projects and tags of each file, and the processing rules.
+
+### Processing rules
+
+A rule pairs a file pattern, such as `inbox/meetings/*.json` (`**` spans folders), with a way to process matching files. The first enabled rule that matches wins. Rules can run programs, so they are stored on this Mac only.
+
+- **Meeting document** reads `recipients`, `attendees`, `participants` or `invitees` as people, and `tags`. A tag that is the name, alias or ticket of one active project, or `project/<name>`, ties the document to that project.
+- **Script** runs your program, which must be outside the dossier folder, with the file path as its argument. `DOSSIER_ROOT`, `DOSSIER_FILE` and `DOSSIER_INSTRUCTIONS` are set. It prints one JSON object: `{"people": [{"firstName": "", "lastName": "", "email": ""}], "projects": [], "tags": [], "destination": "", "summary": ""}`.
+- **Instructions** sends a text file and your instructions to the `claude` command with its tools switched off, and expects the same JSON.
+
+A file goes to the destination the processor names, else the rule's destination, else the folder of the one matched project. Otherwise it waits in Needs review, and **Process again** reruns the rules. A person holds up to five email addresses and is matched by address, then by full name.
 
 ### PDFs
 
@@ -94,13 +106,13 @@ When a PDF has no note, Dossier creates a Markdown companion beside it with the 
 
 Click the index status at the bottom of the sidebar for recent activity, failed PDFs and **Retry**. If a PDF changes, open it to compare the regenerated text with the existing note. You can save a separate copy.
 
-### Companies, tags and appearance
+### Entities, tags and appearance
 
 Settings has these sections:
 
 - **General:** the dossier folder, the projects folder, the inbox folder and the default editor.
 - **Files and indexing:** ignore rules, automatic filing of exact matches, PDF notes, the last scan, and a re-index command.
-- **Companies:** the company list, colors, and which company new projects default to.
+- **Entities:** the entity list, colors, and which entity new projects default to. A "Personal" entity is created and made the default.
 - **Tags:** renaming, merging and colors. Project tags propagate to their folders.
 - **Appearance:** System, Light or Dark, plus a color theme for each. There are three light themes and ten dark ones. Switching between light and dark brings back the theme you chose for that mode.
 
@@ -111,7 +123,7 @@ Dossier hides its own internal files, such as `_.md`, the database files and dot
 | Location | Contents |
 |---|---|
 | `<dossier folder>/` | Your Markdown notes, attachments and folders, plus the project properties files (`_.md`), `index.md` pages and the inbox. |
-| `<dossier folder>/index.db` | A closed snapshot of the catalog: companies, tags, projects and the file index. The name is `dossier.db` if `index.db` belongs to another tool. |
+| `<dossier folder>/index.db` | A closed snapshot of the catalog: entities, tags, projects and the file index. The name is `dossier.db` if `index.db` belongs to another tool. |
 | `<project folder>/_.md` and one copy per subfolder | Project properties. Dossier never shows these as documents. |
 | `<inbox>/unknown/` | Files waiting for a destination. |
 | `<name>.md` beside `<name>.pdf` | The extracted text of a PDF that had no note. |
@@ -120,7 +132,7 @@ Dossier hides its own internal files, such as `_.md`, the database files and dot
 
 The Application Support folder keeps the name `notebook` from before the app was renamed, so unpublished local changes and preferences are still found.
 
-Nothing is uploaded. Notes are parsed on this Mac, and PDF text and OCR run locally.
+Nothing is uploaded, except files matched by an instructions rule you add to the inbox. Notes are parsed on this Mac, and PDF text and OCR run locally.
 
 The dossier folder can live in Dropbox or another synced folder, but Dossier does not sync files itself. If a sync tool creates a conflicted copy of the database, publishing pauses until you resolve the conflict. Dossier never merges two versions of the catalog automatically.
 

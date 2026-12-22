@@ -41,7 +41,7 @@ type PropertiesPreview struct {
 }
 
 var fieldLabels = map[string]string{
-	sidecar.FieldProject: "Name", sidecar.FieldOrg: "Company", sidecar.FieldPersonal: "Personal",
+	sidecar.FieldProject: "Name", sidecar.FieldOrg: "Entity", sidecar.FieldPersonal: "Personal",
 	sidecar.FieldStatus: "Status", sidecar.FieldPriority: "Priority", sidecar.FieldTags: "Tags",
 	sidecar.FieldColor: "Color", sidecar.FieldIcon: "Icon", sidecar.FieldAliases: "Aliases",
 	sidecar.FieldTicket: "Ticket", sidecar.FieldRepo: "Repository", sidecar.FieldCustom: "Custom properties",
@@ -142,17 +142,17 @@ func (service *Service) PreviewProperties(projectID string, input ProjectInput) 
 	return preview, nil
 }
 
-// draftNames are the names typed in a form for the company and the tags
+// draftNames are the names typed in a form for the entity and the tags
 // that do not exist yet, by the key they will be stored under.
 type draftNames struct {
-	company string
-	tags    map[string]string
+	entity string
+	tags   map[string]string
 }
 
 func draftsOf(input ProjectInput) *draftNames {
 	drafts := &draftNames{tags: map[string]string{}}
-	if input.NewCompany != nil {
-		drafts.company = strings.TrimSpace(input.NewCompany.Name)
+	if input.NewEntity != nil {
+		drafts.entity = strings.TrimSpace(input.NewEntity.Name)
 	}
 	for _, label := range input.Tags {
 		if key := sidecar.TagKey(label); key != "" && drafts.tags[key] == "" {
@@ -162,18 +162,18 @@ func draftsOf(input ProjectInput) *draftNames {
 	return drafts
 }
 
-// readable describes a field with the names people see: the company name
-// instead of its key, tag labels instead of tag keys. A company or tag
+// readable describes a field with the names people see: the entity name
+// instead of its key, tag labels instead of tag keys. An entity or tag
 // drafted inline is shown by what was typed.
 func (service *Service) readable(current *session.Session, properties sidecar.Properties, field string, drafts *draftNames) string {
 	switch field {
 	case sidecar.FieldOrg:
 		var name string
-		if properties.OrgKey != "" && current.Catalog.QueryRow(`SELECT name FROM companies WHERE org_key = ?`, properties.OrgKey).Scan(&name) == nil {
+		if properties.OrgKey != "" && current.Catalog.QueryRow(`SELECT name FROM entities WHERE org_key = ?`, properties.OrgKey).Scan(&name) == nil {
 			return name
 		}
-		if properties.OrgKey != "" && drafts != nil && drafts.company != "" {
-			return drafts.company
+		if properties.OrgKey != "" && drafts != nil && drafts.entity != "" {
+			return drafts.entity
 		}
 	case sidecar.FieldTags:
 		labels := make([]string, 0, len(properties.Tags))
@@ -274,12 +274,12 @@ func (service *Service) commitProperties(current *session.Session, project domai
 		return err
 	}
 	defer transaction.Rollback()
-	if input.NewCompany != nil && strings.TrimSpace(input.NewCompany.Name) != "" {
+	if input.NewEntity != nil && strings.TrimSpace(input.NewEntity.Name) != "" {
 		var existing string
-		if err := transaction.QueryRow(`SELECT id FROM companies WHERE org_key = ?`, properties.OrgKey).Scan(&existing); err != nil {
-			draft := *input.NewCompany
+		if err := transaction.QueryRow(`SELECT id FROM entities WHERE org_key = ?`, properties.OrgKey).Scan(&existing); err != nil {
+			draft := *input.NewEntity
 			draft.ID = ""
-			if _, _, err := saveCompany(transaction, domain.Mutation{}, draft); err != nil {
+			if _, _, err := saveEntity(transaction, domain.Mutation{}, draft); err != nil {
 				return err
 			}
 		}
@@ -290,7 +290,7 @@ func (service *Service) commitProperties(current *session.Session, project domai
 			return err
 		}
 	}
-	companyID, err := ensureCompany(transaction, properties.OrgKey, "")
+	entityID, err := ensureEntity(transaction, properties.OrgKey, "")
 	if err != nil {
 		return err
 	}
@@ -298,9 +298,9 @@ func (service *Service) commitProperties(current *session.Session, project domai
 	if err != nil {
 		return err
 	}
-	if _, err := transaction.Exec(`UPDATE projects SET display_name = ?, company_id = ?, personal = ?, status = ?, priority = ?,
+	if _, err := transaction.Exec(`UPDATE projects SET display_name = ?, entity_id = ?, personal = ?, status = ?, priority = ?,
 		color = ?, icon_id = ?, ticket = ?, repo = ?, custom_json = ?, revision = revision + 1 WHERE id = ?`,
-		properties.Project, nullable(companyID), properties.Personal, properties.Status, nullable(properties.Priority),
+		properties.Project, nullable(entityID), properties.Personal, properties.Status, nullable(properties.Priority),
 		nullable(properties.Color), nullable(existingAsset(transaction, properties.Icon)), nullable(properties.Ticket),
 		nullable(properties.Repo), string(custom), project.ID); err != nil {
 		return err
