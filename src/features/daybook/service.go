@@ -116,6 +116,56 @@ func (service *Service) Day(date string) (Day, error) {
 	return day, blocks.Err()
 }
 
+// ProjectMeeting is a meeting in the list of a project.
+type ProjectMeeting struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Started string `json:"started"`
+}
+
+// ProjectMeetings returns the meetings of a project, the latest first: those
+// linked to it, by the meeting itself or an "@tag" in its text, and those
+// that carry one of its tags or its name as a tag.
+func (service *Service) ProjectMeetings(projectID string) ([]ProjectMeeting, error) {
+	current, err := service.holder.Current()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := current.Catalog.Query(`SELECT id, name, started_at FROM meetings WHERE id IN (
+			SELECT meeting_id FROM meeting_projects WHERE project_id = ?1
+			UNION SELECT mt.meeting_id FROM meeting_tags mt JOIN project_tags pt ON pt.tag_id = mt.tag_id
+				WHERE pt.project_id = ?1
+			UNION SELECT mt.meeting_id FROM meeting_tags mt JOIN tags t ON t.id = mt.tag_id
+				JOIN projects p ON LOWER(p.display_name) = LOWER(t.key) WHERE p.id = ?1)
+		ORDER BY started_at DESC, name`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	meetings := []ProjectMeeting{}
+	for rows.Next() {
+		var meeting ProjectMeeting
+		if err := rows.Scan(&meeting.ID, &meeting.Name, &meeting.Started); err != nil {
+			return nil, err
+		}
+		meetings = append(meetings, meeting)
+	}
+	return meetings, rows.Err()
+}
+
+// MeetingHTML returns the text of a meeting, safe to show.
+func (service *Service) MeetingHTML(meetingID string) (string, error) {
+	current, err := service.holder.Current()
+	if err != nil {
+		return "", err
+	}
+	var document string
+	if err := current.Catalog.QueryRow(`SELECT document FROM meetings WHERE id = ?`, meetingID).Scan(&document); err != nil {
+		return "", failures.New(failures.KindNotFound, "This meeting no longer exists.")
+	}
+	return markdown.Render([]byte(document), unlinked{}).HTML, nil
+}
+
 func names(current *session.Session, query string, identifier string) ([]string, error) {
 	rows, err := current.Catalog.Query(query, identifier)
 	if err != nil {

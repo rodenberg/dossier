@@ -46,3 +46,12 @@ export interface Meeting {
      */
     "actionItems": string;
 }
+
+/**
+ * ProjectMeeting is a meeting in the list of a project.
+ */
+export interface ProjectMeeting {
+    "id": string;
+    "name": string;
+    "started": string;
+}

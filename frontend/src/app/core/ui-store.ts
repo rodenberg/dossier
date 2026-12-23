@@ -1,4 +1,5 @@
 import { Injectable, signal } from '@angular/core';
+import type { ProjectMeeting } from '@backend/features/daybook';
 import type { ImportPlan, MovePlan } from '@backend/features/files';
 
 /** The sections of the settings page. */
@@ -27,6 +28,10 @@ export class UiStore {
   /** The folder being given its first properties. */
   readonly newProperties = signal<{ folder: string; folders: number } | undefined>(undefined);
   readonly searchOpen = signal(false);
+  /** The project whose list of meetings is open. */
+  readonly projectMeetings = signal<{ project: string; meetings: ProjectMeeting[] } | undefined>(
+    undefined,
+  );
   /** The show and hide choices of the projects page. */
   readonly projectFiltersOpen = signal(false);
   /** The folder a new note is being created in. */
@@ -60,6 +65,7 @@ export class UiStore {
       this.move() ||
       this.importPlan() ||
       this.regeneratePath() ||
+      this.projectMeetings() ||
       this.ambiguousLink(),
     );
   }
@@ -70,6 +76,7 @@ export class UiStore {
     this.propertiesProjectId.set(undefined);
     this.newProperties.set(undefined);
     this.searchOpen.set(false);
+    this.projectMeetings.set(undefined);
     this.newNoteFolder.set(undefined);
     this.agentFolder.set(undefined);
     this.newFolderParent.set(undefined);

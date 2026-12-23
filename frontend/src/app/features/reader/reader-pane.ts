@@ -1,12 +1,16 @@
 import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Service as Daybook } from '@backend/features/daybook';
+import type { ProjectMeeting } from '@backend/features/daybook';
 import { Service as Files } from '@backend/features/files';
 import { Service as PDFConversion } from '@backend/features/pdfconversion';
 import type { Pair } from '@backend/features/pdfconversion';
 import type { Crumb } from '@backend/features/navigation';
 import { Actions } from '@core/actions';
+import { CatalogStore } from '@core/catalog-store';
 import { EditStore } from '@core/edit-store';
 import { MenuStore } from '@core/menu-store';
-import { baseName, formatSize, parentPath, samePath } from '@core/paths';
+import { onRuntimeEvent } from '@core/runtime/runtime-events';
+import { baseName, formatSize, isWithin, parentPath, samePath } from '@core/paths';
 import { ToastStore } from '@core/toast-store';
 import { UiStore } from '@core/ui-store';
 import { ViewStore } from '@core/view-store';
@@ -20,8 +24,8 @@ import { MarkdownPage } from './markdown-page';
 import { PdfViewer } from './pdf-viewer';
 
 /**
- * The reader pane: a sticky toolbar with the breadcrumb, Properties and
- * the "…" menu, then the page. A folder shows its landing page; a file shows
+ * The reader pane: a sticky toolbar with the breadcrumb, Ask agent, the
+ * project's meetings, Properties and the "…" menu, then the page. A folder shows its landing page; a file shows
  * the preview its type allows. Nothing is run or embedded as active
  * content. Double-clicking a Markdown, text or source page edits its text
  * in place; the "…" button then becomes Save.
@@ -45,6 +49,18 @@ import { PdfViewer } from './pdf-viewer';
           <span class="current">{{ workspace.state().name }}</span>
         }
       </nav>
+      @if (view.target()?.kind === 'folder') {
+        <button type="button" class="button small ask-agent" (click)="askAgent()">
+          <app-icon name="sparkle" [size]="13" /> Ask agent
+        </button>
+      }
+      @if (meetings().length) {
+        <app-icon-button
+          icon="meetings"
+          [label]="'Meetings (' + meetings().length + ')'"
+          (pressed)="openMeetings()"
+        />
+      }
       @if (projectsPage()) {
         <app-icon-button
           icon="sliders"
@@ -53,11 +69,6 @@ import { PdfViewer } from './pdf-viewer';
         />
       } @else if (project() || shownFolder()) {
         <app-icon-button icon="sliders" [label]="propertiesLabel()" (pressed)="openProperties()" />
-      }
-      @if (view.target()?.kind === 'folder') {
-        <button type="button" class="button small ask-agent" (click)="askAgent()">
-          <app-icon name="sparkle" [size]="13" /> Ask agent
-        </button>
       }
       @if (editor.editing()) {
         <button
@@ -558,6 +569,7 @@ export class ReaderPane {
   protected readonly workspace = inject(WorkspaceStore);
   protected readonly actions = inject(Actions);
   private readonly menus = inject(MenuStore);
+  private readonly catalog = inject(CatalogStore);
   private readonly toasts = inject(ToastStore);
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly page = viewChild<MarkdownPage>('page');
@@ -597,6 +609,33 @@ export class ReaderPane {
       ? 'Tags & properties'
       : 'Tags & properties of ' + context.project.displayName + ', which this folder belongs to';
   });
+
+  protected readonly meetings = signal<ProjectMeeting[]>([]);
+  /**
+   * The project of the page, else of the folder: a project folder without a
+   * note of its own has no page that names it.
+   */
+  private readonly meetingsProject = computed(() => {
+    const context = this.project();
+    if (context) return this.catalog.project(context.project.id) ?? context.project;
+    const folder = this.shownFolder();
+    return folder
+      ? this.catalog.projects().find((found) => found.rootPath && isWithin(folder, found.rootPath))
+      : undefined;
+  });
+  private readonly projectId = computed(() => this.meetingsProject()?.id ?? '');
+  /** Bumped when meetings may have been filed or linked again. */
+  private readonly meetingsChanged = signal(0);
+
+  protected openMeetings(): void {
+    const project = this.meetingsProject();
+    if (project) {
+      this.ui.projectMeetings.set({
+        project: project.displayName,
+        meetings: this.meetings(),
+      });
+    }
+  }
 
   protected askAgent(): void {
     this.ui.agentFolder.set(this.shownFolder());
@@ -642,6 +681,21 @@ export class ReaderPane {
   });
 
   constructor() {
+    for (const event of ['inbox:changed', 'catalog:changed'] as const) {
+      onRuntimeEvent(event, () => this.meetingsChanged.update((count) => count + 1));
+    }
+    // The meetings of the project shown.
+    effect((cleanup) => {
+      const projectId = this.projectId();
+      this.meetingsChanged();
+      this.meetings.set([]);
+      if (!projectId) return;
+      let current = true;
+      cleanup(() => (current = false));
+      void Daybook.ProjectMeetings(projectId)
+        .then((found) => current && this.meetings.set(found ?? []))
+        .catch(() => undefined);
+    });
     // Restore the scroll offset, or go to the linked heading.
     effect(() => {
       const preview = this.view.preview();

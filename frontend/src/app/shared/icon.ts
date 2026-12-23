@@ -68,6 +68,7 @@ const ICON_GLYPHS = {
   download: '\u{e20c}', // download-simple
   upload: '\u{e4c0}', // upload-simple
   house: '\u{e2c2}', // house
+  meetings: '\u{e7b4}', // calendar-dots
 } as const;
 
 /** Name of an available icon. */

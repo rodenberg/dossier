@@ -9,5 +9,6 @@ export {
 export type {
     Activity,
     Day,
-    Meeting
+    Meeting,
+    ProjectMeeting
 } from "./models.js";

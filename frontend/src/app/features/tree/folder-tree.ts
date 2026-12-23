@@ -12,6 +12,7 @@ import { ViewStore } from '@core/view-store';
 import { WorkspaceStore } from '@core/workspace-store';
 import { Autofocus } from '@shared/autofocus';
 import { FileIcon } from '@shared/file-icon';
+import { FolderGlyph, folderGlyph } from '@shared/folder-glyph';
 import { Icon } from '@shared/icon';
 import { ProjectTile } from '@shared/project-tile';
 
@@ -52,7 +53,7 @@ export function splitName(name: string, folder: boolean): [string, string] {
  */
 @Component({
   selector: 'app-folder-tree',
-  imports: [Icon, FileIcon, ProjectTile, Autofocus],
+  imports: [Icon, FileIcon, FolderGlyph, ProjectTile, Autofocus],
   template: `
     <div
       #list
@@ -139,6 +140,8 @@ export function splitName(name: string, folder: boolean): [string, string] {
               [iconAddress]="project.iconAddress"
               [size]="18"
             />
+          } @else if (row.entry.folder && glyphOf(row); as glyph) {
+            <app-folder-glyph [name]="glyph" />
           } @else if (row.entry.folder) {
             <app-icon
               class="folder-icon"
@@ -454,6 +457,10 @@ export class FolderTree {
 
   protected rowId(path: string): string {
     return 'tree-row-' + encodeURIComponent(path);
+  }
+
+  protected glyphOf(row: TreeRow) {
+    return folderGlyph(row.entry.path, this.workspace.state().paths?.projects ?? '');
   }
 
   protected parentOf(path: string): string {

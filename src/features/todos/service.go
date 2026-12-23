@@ -4,6 +4,7 @@ package todos
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,6 +25,8 @@ type Service struct {
 	// ask sends a meeting to the chosen model; tests replace it.
 	ask asker
 	now func() time.Time
+	// me is the name whose todos are shown.
+	me string
 
 	// working lets one pass run at a time.
 	working sync.Mutex
@@ -40,18 +43,23 @@ func NewService(holder *session.Holder, device *preferences.DeviceStore, publish
 		requestPublish = func(bool) {}
 	}
 	service := &Service{holder: holder, device: device, publisher: publisher, requestPublish: requestPublish,
-		now: time.Now, retryAfter: map[string]time.Time{}}
+		now: time.Now, me: accountName(), retryAfter: map[string]time.Time{}}
 	service.ask = service.askModel
 	return service
 }
 
-// List returns every todo: open ones first, the latest meetings first.
+// List returns the todos tagged to the person signed in: open ones first,
+// the latest meetings first.
 func (service *Service) List() ([]domain.Todo, error) {
 	current, err := service.holder.Current()
 	if err != nil {
 		return nil, err
 	}
-	return service.TodosOf(current)
+	all, err := service.TodosOf(current)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(todo domain.Todo) bool { return !taggedTo(todo.Owner, service.me) }), nil
 }
 
 // TodosOf returns every todo of a dossier.
@@ -78,18 +86,28 @@ func (service *Service) TodosOf(current *session.Session) ([]domain.Todo, error)
 	return list, rows.Err()
 }
 
-// NewCount is the number of open todos not shown yet.
+// NewCount is the number of listed open todos not shown yet.
 func (service *Service) NewCount() (int, error) {
 	current, err := service.holder.Current()
 	if err != nil {
 		return 0, err
 	}
-	return newCount(current), nil
+	return service.newCount(current), nil
 }
 
-func newCount(current *session.Session) int {
+func (service *Service) newCount(current *session.Session) int {
+	rows, err := current.Catalog.Query(`SELECT owner FROM todos WHERE status = 'open' AND seen_at = ''`)
+	if err != nil {
+		return 0
+	}
+	defer rows.Close()
 	count := 0
-	_ = current.Catalog.QueryRow(`SELECT COUNT(*) FROM todos WHERE status = 'open' AND seen_at = ''`).Scan(&count)
+	for rows.Next() {
+		var owner string
+		if rows.Scan(&owner) == nil && taggedTo(owner, service.me) {
+			count++
+		}
+	}
 	return count
 }
 
@@ -134,7 +152,32 @@ func (service *Service) SetStatus(mutation domain.Mutation, todoID string, statu
 	return nil
 }
 
+// IgnoreAll ignores those of the given todos that are still open.
+func (service *Service) IgnoreAll(mutation domain.Mutation, todoIDs []string) error {
+	current, err := service.holder.Writable(mutation.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	transaction, err := current.Catalog.Begin()
+	if err != nil {
+		return err
+	}
+	defer transaction.Rollback()
+	closed := database.FormatTime(service.now())
+	for _, todoID := range todoIDs {
+		if _, err := transaction.Exec(`UPDATE todos SET status = ?, closed_at = ? WHERE id = ? AND status = ?`,
+			domain.TodoIgnored, closed, todoID, domain.TodoOpen); err != nil {
+			return err
+		}
+	}
+	if err := transaction.Commit(); err != nil {
+		return err
+	}
+	service.changed(current)
+	return nil
+}
+
 func (service *Service) changed(current *session.Session) {
 	service.requestPublish(false)
-	service.publisher.Publish(domain.EventTodosChanged, domain.TodosChangedEvent{New: newCount(current)})
+	service.publisher.Publish(domain.EventTodosChanged, domain.TodosChangedEvent{New: service.newCount(current)})
 }

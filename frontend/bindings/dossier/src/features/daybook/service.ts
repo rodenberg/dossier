@@ -20,3 +20,19 @@ import * as $models from "./models.js";
 export function Day(date: string): $CancellablePromise<$models.Day> {
     return $Call.ByID(500785366, date);
 }
+
+/**
+ * MeetingHTML returns the text of a meeting, safe to show.
+ */
+export function MeetingHTML(meetingID: string): $CancellablePromise<string> {
+    return $Call.ByID(3582152912, meetingID);
+}
+
+/**
+ * ProjectMeetings returns the meetings of a project, the latest first: those
+ * linked to it, by the meeting itself or an "@tag" in its text, and those
+ * that carry one of its tags or its name as a tag.
+ */
+export function ProjectMeetings(projectID: string): $CancellablePromise<$models.ProjectMeeting[] | null> {
+    return $Call.ByID(3094620775, projectID);
+}

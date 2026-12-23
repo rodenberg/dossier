@@ -36,6 +36,11 @@ export class TodoStore {
     await this.reload();
   }
 
+  async ignoreAll(todoIds: string[]): Promise<void> {
+    await Todos.IgnoreAll(this.workspace.mutation(), todoIds);
+    await this.reload();
+  }
+
   async markSeen(): Promise<void> {
     await Todos.MarkSeen(this.workspace.mutation());
     await this.reload();

@@ -139,7 +139,9 @@ A file that cannot be processed stays in the inbox with the reason until it chan
 
 **Journal**, under Inbox in the sidebar, shows the meetings and activity blocks of a day. It opens on today; the arrows and the date field at the top show other days.
 
-**Todo**, under Journal, lists the action items of every meeting. When a new meeting is filed, its `journal` text is sent to the model chosen for processing under **Settings → Models**. **If that model is Claude, the meeting text leaves this Mac.** An item is not added again while one with the same wording is open or ignored; once it is done, a later meeting adds a new one. Check an item to mark it done, or choose **Ignore**. The badge counts the open items added since you last opened the list. A model that does not answer is asked again every five minutes, three times in all; the reason is in the logs. Meetings filed before this feature, and journal files imported again, are not asked about.
+**Todo**, under Journal, lists the action items of meetings that are tagged to you: the owner names you by your macOS account's full name or first name, alone or among others. Items with another owner or none are stored, and exported in `todo.json`, but not listed. When a new meeting is filed, its `journal` text is sent to the model chosen for processing under **Settings → Models**. **If that model is Claude, the meeting text leaves this Mac.** An item is not added again while one with the same wording is open or ignored; once it is done, a later meeting adds a new one. Check an item to mark it done, or choose **Ignore**; **Ignore all** ignores every open item listed, after asking. The badge counts the listed open items added since you last opened the list. A model that does not answer is asked again every five minutes, three times in all; the reason is in the logs. Meetings filed before this feature, and journal files imported again, are not asked about.
+
+A project's pages show a calendar button in the top bar when it has meetings: those that name it, mention one of its tags as `@tag`, or carry one of its tags or its name as a tag. It lists them, latest first, with their notes.
 
 ### Ask an agent
 

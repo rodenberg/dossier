@@ -15,7 +15,15 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as domain$0 from "../../domain/models.js";
 
 /**
- * List returns every todo: open ones first, the latest meetings first.
+ * IgnoreAll ignores those of the given todos that are still open.
+ */
+export function IgnoreAll(mutation: domain$0.Mutation, todoIDs: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(431691791, mutation, todoIDs);
+}
+
+/**
+ * List returns the todos tagged to the person signed in: open ones first,
+ * the latest meetings first.
  */
 export function List(): $CancellablePromise<domain$0.Todo[] | null> {
     return $Call.ByID(2141579838);
@@ -29,7 +37,7 @@ export function MarkSeen(mutation: domain$0.Mutation): $CancellablePromise<void>
 }
 
 /**
- * NewCount is the number of open todos not shown yet.
+ * NewCount is the number of listed open todos not shown yet.
  */
 export function NewCount(): $CancellablePromise<number> {
     return $Call.ByID(2106079891);

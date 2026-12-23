@@ -20,6 +20,7 @@ import { AgentDialog } from '@features/ask/agent-dialog';
 import { ImportDialog } from '@features/files/import-dialog';
 import { InboxPage } from '@features/inbox/inbox-page';
 import { JournalPage } from '@features/journal/journal-page';
+import { MeetingsDialog } from '@features/journal/meetings-dialog';
 import { TodoPage } from '@features/journal/todo-page';
 import { MoveDialog } from '@features/files/move-dialog';
 import { NewNoteDialog } from '@features/files/new-note-dialog';
@@ -60,6 +61,7 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
 @Component({
   selector: 'app-workspace-shell',
   imports: [
+    MeetingsDialog,
     Icon,
     IconButton,
     Sidebar,
@@ -195,6 +197,9 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
     }
     @if (ui.ambiguousLink()) {
       <app-path-picker />
+    }
+    @if (ui.projectMeetings()) {
+      <app-meetings-dialog />
     }
     @if (ui.regeneratePath()) {
       <app-regenerate-dialog />
