@@ -15,7 +15,6 @@ const (
 	SettingIgnorePatterns = "rules.ignore"
 	SettingPDFMarkdown    = "automation.pdfMarkdown"
 	SettingAutoFile       = "automation.autoFile"
-	SettingShowInbox      = "inbox.show"
 	SettingProjection     = "compatibility.homepageProjection"
 )
 
@@ -23,7 +22,6 @@ const (
 const (
 	DefaultPDFMarkdown = true
 	DefaultAutoFile    = true
-	DefaultShowInbox   = false
 )
 
 // LoadPaths reads the mapped folders from the settings.
@@ -65,7 +63,6 @@ func (session *Session) Reload() {
 		Patterns:      LoadPatterns(session.Settings),
 		DatabaseName:  session.DatabaseName,
 		InboxPath:     paths.Inbox,
-		ShowInbox:     preferences.Bool(session.Settings, SettingShowInbox, DefaultShowInbox),
 		CaseSensitive: session.CaseSensitive,
 	})
 	session.Configure(rules, paths)

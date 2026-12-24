@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"dossier/src/shared/database"
+	"dossier/src/shared/logbook"
 )
 
 // States of an operation.
@@ -240,6 +241,10 @@ func (journal *Journal) Expire(now time.Time) error {
 func (journal *Journal) Note(kind string, message string) {
 	_, _ = journal.local.Exec(`INSERT INTO activity (at, kind, message) VALUES (?, ?, ?)`,
 		database.FormatTime(time.Now()), kind, message)
+	if kind == "intake" {
+		kind = logbook.Inbox
+	}
+	logbook.Add(journal.local, kind, message)
 }
 
 // Activity is one line of the activity history.

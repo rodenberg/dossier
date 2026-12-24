@@ -6,6 +6,7 @@ import (
 	"dossier/src/domain"
 	"dossier/src/shared/catalogrows"
 	"dossier/src/shared/failures"
+	"dossier/src/shared/logbook"
 	"dossier/src/shared/session"
 	"dossier/src/shared/sidecar"
 )
@@ -109,8 +110,9 @@ func (service *Service) SaveTag(mutation domain.Mutation, input TagInput) (domai
 	if err != nil {
 		return domain.Tag{}, err
 	}
+	defer relink(current)
 	return session.Once(current, mutation.IdempotencyKey, func() (domain.Tag, error) {
-		label := strings.TrimLeft(strings.TrimSpace(input.Label), "#")
+		label := strings.TrimLeft(strings.TrimSpace(input.Label), "#@")
 		key := sidecar.TagKey(label)
 		if key == "" {
 			return domain.Tag{}, failures.New(failures.KindInvalidInput, "Enter a tag name.")
@@ -185,6 +187,7 @@ func (service *Service) MergeTags(mutation domain.Mutation, sourceID string, tar
 	if err != nil {
 		return domain.Tag{}, err
 	}
+	defer relink(current)
 	if sourceID == targetID || sourceID == "" || targetID == "" {
 		return domain.Tag{}, failures.New(failures.KindInvalidInput, "Choose two different tags to merge.")
 	}
@@ -236,11 +239,17 @@ func (service *Service) MergeTags(mutation domain.Mutation, sourceID string, tar
 
 // DeleteTag removes a tag from the list and from the projects that carry
 // it. Their sidecars are rewritten without it.
-func (service *Service) DeleteTag(mutation domain.Mutation, tagID string) error {
+func (service *Service) DeleteTag(mutation domain.Mutation, tagID string) (failure error) {
 	current, err := service.holder.Writable(mutation.WorkspaceID)
 	if err != nil {
 		return err
 	}
+	defer func() {
+		if failure == nil {
+			logbook.Add(current.Local, logbook.Delete, "Deleted a tag")
+		}
+	}()
+	defer relink(current)
 	affected, err := projectIDsWhere(current.Catalog, `id IN (SELECT project_id FROM project_tags WHERE tag_id = ?)`, tagID)
 	if err != nil {
 		return err
@@ -283,7 +292,7 @@ func ensureTag(executor catalogrows.Executor, label string) (string, error) {
 		return identifier, nil
 	}
 	identifier = domain.NewIdentifier()
-	display := strings.TrimLeft(strings.TrimSpace(label), "#")
+	display := strings.TrimLeft(strings.TrimSpace(label), "#@")
 	if display == key {
 		// A tag known only by its key gets a readable label: "Reporting"
 		// for "reporting", "Year end" for "year-end".

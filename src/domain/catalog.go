@@ -1,8 +1,8 @@
 package domain
 
-// Company is a record of the flat company list: PPFA, CX or Personal are
+// Entity is a record of the flat entity list: PPFA, CX or Personal are
 // all ordinary records.
-type Company struct {
+type Entity struct {
 	ID string `json:"id"`
 	// OrgKey is the stable slug used in org links, kept across renames.
 	OrgKey string `json:"orgKey"`
@@ -14,8 +14,10 @@ type Company struct {
 	IsDefault   bool   `json:"isDefault"`
 	Archived    bool   `json:"archived"`
 	Revision    int    `json:"revision"`
-	// UsageCount is the number of projects of the company.
+	// UsageCount is the number of projects of the entity.
 	UsageCount int `json:"usageCount"`
+	// ParentID is the entity this one belongs to, empty at the top.
+	ParentID string `json:"parentId"`
 }
 
 // Tag is a record of the shared tag list.
@@ -40,7 +42,7 @@ const (
 )
 
 // DefaultProjectColor is the teal a project uses when neither it nor its
-// company sets a colour.
+// entity sets a colour.
 const DefaultProjectColor = "#087565"
 
 // Project is an enrolled project with the values of its root sidecar.
@@ -49,12 +51,12 @@ type Project struct {
 	DisplayName string `json:"displayName"`
 	// RootPath is the dossier path of the project folder, empty when the
 	// project is detached.
-	RootPath string   `json:"rootPath"`
-	Company  *Company `json:"company"`
-	Personal bool     `json:"personal"`
-	Status   string   `json:"status"`
-	Priority string   `json:"priority"`
-	// Color is the colour shown: the project override, else the company
+	RootPath string  `json:"rootPath"`
+	Entity   *Entity `json:"entity"`
+	Personal bool    `json:"personal"`
+	Status   string  `json:"status"`
+	Priority string  `json:"priority"`
+	// Color is the colour shown: the project override, else the entity
 	// colour, else teal.
 	Color string `json:"color"`
 	// ExplicitColor is the project override alone, empty when inherited.
@@ -64,6 +66,7 @@ type Project struct {
 	Initial       string         `json:"initial"`
 	Ticket        string         `json:"ticket"`
 	Repo          string         `json:"repo"`
+	Confluence    string         `json:"confluence"`
 	Tags          []Tag          `json:"tags"`
 	Aliases       []string       `json:"aliases"`
 	Custom        map[string]any `json:"custom"`

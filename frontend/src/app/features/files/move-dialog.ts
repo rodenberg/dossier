@@ -67,12 +67,12 @@ import { Icon } from '@shared/icon';
                   <span>
                     {{ folders(preview.inheritance.folders) }} will take the properties of
                     <strong>{{ preview.inheritance.targetProject?.displayName }}</strong>
-                    ({{ preview.inheritance.targetProject?.company?.name || 'no company'
+                    ({{ preview.inheritance.targetProject?.entity?.name || 'no entity'
                     }}{{ preview.inheritance.targetProject?.personal ? ', personal' : '' }})
                     @if (preview.inheritance.sourceProject) {
                       , replacing those of
                       <strong>{{ preview.inheritance.sourceProject.displayName }}</strong> ({{
-                        preview.inheritance.sourceProject.company?.name || 'no company'
+                        preview.inheritance.sourceProject.entity?.name || 'no entity'
                       }}{{ preview.inheritance.sourceProject.personal ? ', personal' : '' }})
                     }
                     .

@@ -6,7 +6,7 @@ import { Icon } from './icon';
 export function tagKey(label: string): string {
   return label
     .trim()
-    .replace(/^#+/, '')
+    .replace(/^[#@]+/, '')
     .normalize('NFC')
     .toLocaleLowerCase()
     .split(/\s+/)
@@ -25,7 +25,7 @@ export function tagKey(label: string): string {
     <div class="box" (click)="field.focus()">
       @for (tag of value(); track tag) {
         <span class="tag" [style.--tag]="colorOf(tag)">
-          {{ labelOf(tag) }}
+          {{ prefix() + labelOf(tag) }}
           <button
             type="button"
             [attr.aria-label]="'Remove tag ' + labelOf(tag)"
@@ -58,7 +58,7 @@ export function tagKey(label: string): string {
               [class.active]="index === highlighted()"
               (mousedown)="$event.preventDefault(); add(tag.label, field)"
             >
-              <span class="dot" [style.background]="tag.color"></span>{{ tag.label }}
+              <span class="dot" [style.background]="tag.color"></span>{{ prefix() + tag.label }}
             </button>
           </li>
         }
@@ -162,6 +162,8 @@ export class TagInput {
   /** The tags the dossier already has. */
   readonly known = input<Tag[]>([]);
   readonly fieldId = input('tags');
+  /** Shown before each tag, such as "@" for project tags. */
+  readonly prefix = input('');
   readonly changed = output<string[]>();
 
   protected readonly query = signal('');
@@ -192,7 +194,7 @@ export class TagInput {
   protected add(label: string, field: HTMLInputElement): void {
     const key = tagKey(label);
     if (key !== '' && !this.value().some((tag) => tagKey(tag) === key)) {
-      this.changed.emit([...this.value(), label.trim().replace(/^#+/, '')]);
+      this.changed.emit([...this.value(), label.trim().replace(/^[#@]+/, '')]);
     }
     this.query.set('');
     field.value = '';

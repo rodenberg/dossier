@@ -66,13 +66,16 @@ type Session struct {
 	Mode Mode
 	// ReadOnlyReason explains a read-only session to the user.
 	ReadOnlyReason string
-	// Catalog is the working copy of the dossier catalog.
+	// Catalog is the catalog of the dossier, kept on this Mac.
 	Catalog *sql.DB
+	// Index is the content index in the dossier folder, rebuildable from the
+	// files.
+	Index *sql.DB
 	// Local holds the derived and device-local tables of the dossier.
 	Local *sql.DB
 	// Settings are the shared settings stored in the catalog.
 	Settings *preferences.CatalogStore
-	// DatabaseName is the basename of the snapshot in the dossier folder.
+	// DatabaseName is the basename of the content index in the dossier folder.
 	DatabaseName string
 	// CaseSensitive follows the volume of the dossier.
 	CaseSensitive bool
@@ -344,6 +347,9 @@ func (session *Session) Close() {
 	}
 	if session.Catalog != nil {
 		_ = session.Catalog.Close()
+	}
+	if session.Index != nil {
+		_ = session.Index.Close()
 	}
 	if session.Local != nil {
 		_ = session.Local.Close()

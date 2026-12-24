@@ -44,28 +44,39 @@ export interface Counts {
 }
 
 /**
- * DatabaseProposal tells which file the dossier database would be.
+ * DatabaseProposal tells which file the content index would be, and whether
+ * this Mac already knows the folder as a dossier.
  */
 export interface DatabaseProposal {
     /**
-     * Name is the proposed basename, empty when an alternate is needed.
+     * Name is the proposed basename of the index, empty when an alternate is
+     * needed.
      */
     "name": string;
 
     /**
-     * Owned tells an existing Dossier catalog was found under Name.
+     * ExistingIndex tells a Dossier index is already there under Name.
+     */
+    "existingIndex": boolean;
+
+    /**
+     * Owned tells the folder is a dossier this Mac can open.
      */
     "owned": boolean;
 
     /**
-     * WorkspaceID, Generation and ForeignWriter describe an owned catalog.
+     * LegacyName is a catalog an earlier version left in the folder.
+     */
+    "legacyName": string;
+
+    /**
+     * WorkspaceID and ForeignWriter describe an owned dossier.
      */
     "workspaceId": string;
-    "generation": number;
     "foreignWriter": boolean;
 
     /**
-     * NewerSchema tells the catalog was written by a newer version.
+     * NewerSchema tells the dossier was written by a newer version.
      */
     "newerSchema": boolean;
 
@@ -78,11 +89,6 @@ export interface DatabaseProposal {
      * NeedsAlternate tells neither standard name is free.
      */
     "needsAlternate": boolean;
-
-    /**
-     * Conflicted tells a Dropbox conflicted copy of the database exists.
-     */
-    "conflicted": boolean;
 }
 
 /**
@@ -94,7 +100,7 @@ export interface OccupiedName {
 }
 
 /**
- * OrgCandidate is an org note setup offers to import as a company.
+ * OrgCandidate is an org note setup offers to import as an entity.
  */
 export interface OrgCandidate {
     "key": string;
@@ -237,14 +243,14 @@ export interface ProjectCandidate {
 }
 
 /**
- * Publication describes the dossier database in the folder.
+ * Publication describes how current the backup of the catalog is.
  */
 export interface Publication {
     "state": string;
     "message": string;
 
     /**
-     * Generation is the last generation known to be in the folder.
+     * Generation counts the saved versions of the catalog.
      */
     "generation": number;
     "publishedAt": string;
@@ -333,7 +339,7 @@ export interface SetupRequest {
     "projects": string[] | null;
 
     /**
-     * Orgs are the org note keys to import as companies.
+     * Orgs are the org note keys to import as entities.
      */
     "orgs": string[] | null;
 

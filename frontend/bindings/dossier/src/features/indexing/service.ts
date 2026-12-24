@@ -34,6 +34,28 @@ export function CancelScan(): $CancellablePromise<$models.Status> {
 }
 
 /**
+ * Interval is the minutes between quick checks, 0 when they are off.
+ */
+export function Interval(): $CancellablePromise<number> {
+    return $Call.ByID(2247906232);
+}
+
+/**
+ * Regenerate empties the content index and rebuilds everything derived from
+ * the files. What the user decided, such as people and tags, is kept.
+ */
+export function Regenerate(): $CancellablePromise<$models.Status> {
+    return $Call.ByID(1119822063);
+}
+
+/**
+ * SetInterval changes how often the quick check runs.
+ */
+export function SetInterval(minutes: number): $CancellablePromise<void> {
+    return $Call.ByID(3267826890, minutes);
+}
+
+/**
  * StartScan is the Re-index command: every eligible regular file is
  * verified again by its bytes, visible PDFs with Markdown siblings
  * included. Pressing it during a scan returns the progress of that scan.

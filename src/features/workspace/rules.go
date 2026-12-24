@@ -218,7 +218,7 @@ func purgeExcluded(current *session.Session) error {
 		return err
 	}
 	for _, row := range hiddenFiles {
-		_, _ = current.Local.Exec(`DELETE FROM search_documents WHERE rowid = ?`, row.identifier)
+		_ = database.RemoveDocument(current.Index, row.identifier)
 		_, _ = current.Local.Exec(`DELETE FROM coverage WHERE path_key = ?`, current.Key(row.path))
 	}
 	return nil
@@ -334,25 +334,6 @@ func (service *Service) UpdatePaths(mutation domain.Mutation, paths session.Path
 	service.afterRulesChange(current)
 	service.publisher.Publish(domain.EventSettingsChanged, domain.SettingsChangedEvent{Section: "general"})
 	return service.State(), nil
-}
-
-// SetShowInbox lists or hides the inbox in the tree.
-func (service *Service) SetShowInbox(mutation domain.Mutation, show bool) error {
-	current, err := service.holder.For(mutation.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	if err := current.RequireWritable(); err != nil {
-		return err
-	}
-	if err := preferences.SetBool(current.Settings, session.SettingShowInbox, show); err != nil {
-		return err
-	}
-	current.Reload()
-	service.publisher.Publish(domain.EventTreeChanged, domain.TreeChangedEvent{All: true})
-	service.publisher.Publish(domain.EventSettingsChanged, domain.SettingsChangedEvent{Section: "files"})
-	service.RequestPublish(true)
-	return nil
 }
 
 // shelveConflictedCopies moves the Dropbox conflicted copies of the

@@ -35,7 +35,7 @@ var legacyTagFields = []string{"tags", "tag"}
 var environmentFields = []string{"env", "env_file", "environment"}
 
 // Legacy reads project properties out of the frontmatter of a project
-// homepage written before the app existed. It never infers a company from a
+// homepage written before the app existed. It never infers an entity from a
 // ticket prefix and never applies the new-project default: a missing org
 // stays unassigned. The note itself is not modified.
 func Legacy(homepage []byte) (Properties, []Conversion, error) {
@@ -98,6 +98,7 @@ func Legacy(homepage []byte) (Properties, []Conversion, error) {
 	properties.Aliases = append(list(document, FieldAliases), list(document, "alias")...)
 	properties.Ticket = text(document, FieldTicket)
 	properties.Repo = text(document, FieldRepo)
+	properties.Confluence = text(document, FieldConfluence)
 	if color := text(document, FieldColor); ValidColor(color) {
 		properties.Color = color
 	}
@@ -122,7 +123,7 @@ func describe(value any) string {
 }
 
 // IsOrgNote reports whether the frontmatter of a note marks it as an org
-// note ("type: org"), which setup offers to import as a company.
+// note ("type: org"), which setup offers to import as an entity.
 func IsOrgNote(content []byte) bool {
 	document, err := frontmatter.Parse(content)
 	if err != nil || !document.Found {

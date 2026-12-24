@@ -32,7 +32,7 @@ const projectTagPrefix = "project/"
 // level and under "metadata".
 var allowedFields = map[string]bool{
 	"project_id": true, "project": true, "project_path": true, "tags": true, "org": true,
-	"company": true, "personal": true, "date": true, "type": true, "title": true,
+	"company": true, "entity": true, "personal": true, "date": true, "type": true, "title": true,
 }
 
 // hints is the routing metadata of an arrival. Values are data: nothing
@@ -290,7 +290,7 @@ func collect(found *hints, values map[string]any) {
 					found.topics = append(found.topics, trimmed)
 				}
 			}
-		case "org", "company":
+		case "org", "company", "entity":
 			found.orgs = append(found.orgs, texts(value)...)
 		case "personal":
 			if flag, isBoolean := value.(bool); isBoolean {

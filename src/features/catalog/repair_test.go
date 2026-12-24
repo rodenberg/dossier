@@ -48,7 +48,7 @@ func TestDiscoveryEnrollsManagedProjectFoldersOnly(t *testing.T) {
 		t.Fatalf("expected the two managed project folders by name, got %+v (%v)", projects, err)
 	}
 	first := projects[0]
-	if first.RootPath != "projects/Managed" || !first.Personal || first.Company == nil || first.Company.Name != "PPFA" || first.Detached {
+	if first.RootPath != "projects/Managed" || !first.Personal || first.Entity == nil || first.Entity.Name != "PPFA" || first.Detached {
 		t.Fatalf("the project was not rebuilt from its file: %+v", first)
 	}
 	requireStrings(t, "the rebuilt tags", tagLabelsOf(first), "Finance")
@@ -120,12 +120,12 @@ func TestDiscoveryEnrollsManagedProjectFoldersOnly(t *testing.T) {
 // image cannot come back from Markdown.
 func TestCatalogIsRebuiltFromTheFolder(t *testing.T) {
 	original, service := openCatalog(t)
-	company := mustSaveCompany(t, original, service, CompanyInput{Name: "Planned Parenthood", OrgKey: "ppfa", IsDefault: true})
+	entity := mustSaveEntity(t, original, service, EntityInput{Name: "Planned Parenthood", OrgKey: "ppfa", IsDefault: true})
 	icon, err := service.SaveIcon(change(original), encoded(pngOf(t, solid(32, 32, red))))
 	if err != nil {
 		t.Fatalf("saving the icon: %v", err)
 	}
-	created := mustCreateProject(t, original, service, ProjectInput{Name: "Annual planning", CompanyID: company.ID, Personal: true,
+	created := mustCreateProject(t, original, service, ProjectInput{Name: "Annual planning", EntityID: entity.ID, Personal: true,
 		Tags: []string{"Finance", "Year End"}, IconID: icon.ID, Priority: "high", Aliases: []string{"AP"}, Custom: map[string]any{"fiscal_year": 2027}})
 	original.Mkdir(created.FolderPath + "/Meetings")
 	service.Reconcile(original.Session, nil, true)
@@ -145,8 +145,8 @@ func TestCatalogIsRebuiltFromTheFolder(t *testing.T) {
 	requireStrings(t, "the rebuilt tag keys", tagKeysOf(project), "finance", "year-end")
 	requireStrings(t, "the rebuilt tag labels", tagLabelsOf(project), "Finance", "Year end")
 	requireStrings(t, "the rebuilt aliases", project.Aliases, "AP")
-	if project.Company == nil || project.Company.OrgKey != "ppfa" || project.Company.IsDefault {
-		t.Fatalf("the company link must be rebuilt, without a default selection: %+v", project.Company)
+	if project.Entity == nil || project.Entity.OrgKey != "ppfa" || project.Entity.IsDefault {
+		t.Fatalf("the entity link must be rebuilt, without a default selection: %+v", project.Entity)
 	}
 	if project.IconID != "" || project.IconAddress != "" {
 		t.Fatalf("an icon image cannot be rebuilt from Markdown, got %q", project.IconID)

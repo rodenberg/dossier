@@ -4,6 +4,7 @@ import { Service as Navigation } from '@backend/features/navigation';
 import { Service as Search } from '@backend/features/search';
 import type { Facets, Filters, Response, Result } from '@backend/features/search';
 import { displayPath, parentPath } from '@core/paths';
+import { ToastStore } from '@core/toast-store';
 import { UiStore } from '@core/ui-store';
 import { ViewStore } from '@core/view-store';
 import { Autofocus } from '@shared/autofocus';
@@ -13,14 +14,14 @@ import { Icon } from '@shared/icon';
 const SEARCH_DELAY_MILLISECONDS = 120;
 const NO_FILTERS: Filters = {
   projects: [],
-  companies: [],
+  entities: [],
   tags: [],
   personal: '',
   types: [],
   folder: '',
 };
 
-type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
+type FilterGroup = 'projects' | 'entities' | 'tags' | 'types';
 
 /**
  * Search. The whole field is the target of ⌘K. An empty query shows the
@@ -65,8 +66,8 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
         <div class="filters">
           @for (group of groups; track group.key) {
             @if (available[group.key]?.length) {
-              <fieldset>
-                <legend>{{ group.label }}</legend>
+              <div class="group" role="group">
+                <span class="legend">{{ group.label }}</span>
                 <div class="options">
                   @for (option of available[group.key]; track option.id) {
                     <button
@@ -82,11 +83,11 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
                     </button>
                   }
                 </div>
-              </fieldset>
+              </div>
             }
           }
-          <fieldset>
-            <legend>Personal</legend>
+          <div class="group" role="group">
+            <span class="legend">Personal</span>
             <div class="options">
               <button
                 type="button"
@@ -105,9 +106,9 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
                 No
               </button>
             </div>
-          </fieldset>
-          <fieldset>
-            <legend>Folder</legend>
+          </div>
+          <div class="group" role="group">
+            <span class="legend">Folder</span>
             <div class="options">
               <button
                 type="button"
@@ -123,7 +124,7 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
                 }}
               </button>
             </div>
-          </fieldset>
+          </div>
           @if (activeFilters()) {
             <button type="button" class="button small" (click)="clearFilters()">
               Clear filters
@@ -134,7 +135,7 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
 
       @if (response()?.partial) {
         <p class="partial">
-          <app-icon name="refresh" [size]="12" /> The index is being rebuilt. Results may be
+          <app-icon name="refresh" [size]="12" /> Index coverage is partial. Results may be
           incomplete; file names still work.
         </p>
       }
@@ -242,22 +243,20 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
       flex: none;
       flex-direction: column;
       gap: 8px;
-      max-height: 34vh;
+      max-height: 40vh;
       padding: 10px 12px;
       overflow: auto;
       border-bottom: 1px solid var(--color-border);
     }
-    fieldset {
+    .group {
       display: grid;
-      grid-template-columns: 76px 1fr;
+      flex: none;
+      grid-template-columns: 76px minmax(0, 1fr);
+      align-items: start;
       gap: 6px;
-      margin: 0;
-      padding: 0;
-      border: none;
     }
-    legend {
-      float: left;
-      padding: 4px 0 0;
+    .legend {
+      padding-top: 4px;
       color: var(--color-secondary);
       font-size: var(--text-sm);
     }
@@ -270,8 +269,13 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
       display: inline-flex;
       align-items: center;
       gap: 5px;
+      flex: none;
+      max-width: 100%;
       height: 22px;
       padding: 0 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       border: 1px solid var(--color-border);
       border-radius: 999px;
       background: transparent;
@@ -356,6 +360,7 @@ type FilterGroup = 'projects' | 'companies' | 'tags' | 'types';
 export class SearchPanel {
   protected readonly ui = inject(UiStore);
   protected readonly view = inject(ViewStore);
+  private readonly toasts = inject(ToastStore);
   private readonly sanitizer = inject(DomSanitizer);
 
   protected readonly query = signal('');
@@ -368,7 +373,7 @@ export class SearchPanel {
   protected readonly highlighted = signal(0);
   protected readonly groups: { key: FilterGroup; label: string }[] = [
     { key: 'projects', label: 'Project' },
-    { key: 'companies', label: 'Company' },
+    { key: 'entities', label: 'Entity' },
     { key: 'tags', label: 'Tag' },
     { key: 'types', label: 'File type' },
   ];
@@ -379,7 +384,7 @@ export class SearchPanel {
     const filters = this.filters();
     return (
       (filters.projects?.length ?? 0) +
-      (filters.companies?.length ?? 0) +
+      (filters.entities?.length ?? 0) +
       (filters.tags?.length ?? 0) +
       (filters.types?.length ?? 0) +
       (filters.personal ? 1 : 0) +
@@ -436,9 +441,11 @@ export class SearchPanel {
 
   private schedule(): void {
     clearTimeout(this.timer);
+    this.request++;
+    this.response.set(undefined);
     this.highlighted.set(0);
     if (this.showsRecents()) {
-      this.response.set(undefined);
+      this.loading.set(false);
       return;
     }
     this.loading.set(true);
@@ -446,7 +453,7 @@ export class SearchPanel {
   }
 
   private async run(): Promise<void> {
-    const request = ++this.request;
+    const request = this.request;
     try {
       const response = await Search.Search({
         query: this.query(),
@@ -456,11 +463,18 @@ export class SearchPanel {
       if (request === this.request) {
         this.response.set(response);
       }
+    } catch (error) {
+      if (request === this.request) this.toasts.showFailure(error);
     } finally {
       if (request === this.request) {
         this.loading.set(false);
       }
     }
+  }
+
+  ngOnDestroy(): void {
+    clearTimeout(this.timer);
+    this.request++;
   }
 
   protected toggleFilters(): void {

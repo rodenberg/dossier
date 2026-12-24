@@ -66,7 +66,7 @@ func review(code string, reason string, candidates ...string) decision {
 // evaluate decides where an arrival goes. Every explicit reference is
 // evaluated; the file is filed only when each one resolves and their
 // intersection is exactly one writable, active project consistent with
-// any company and personal field. A file name, body terms and ordinary
+// any entity and personal field. A file name, body terms and ordinary
 // tags never select a project.
 func evaluate(current *session.Session, projects []domain.Project, found hints, name string) decision {
 	if found.malformed != "" {
@@ -75,10 +75,10 @@ func evaluate(current *session.Session, projects []domain.Project, found hints, 
 	if !found.explicit() {
 		return review(ReasonNoProject, "No project identified")
 	}
-	companyKeys := map[string]bool{}
+	entityKeys := map[string]bool{}
 	for _, org := range found.orgs {
 		if key := sidecar.OrgKeyFromLink(org); key != "" {
-			companyKeys[key] = true
+			entityKeys[key] = true
 		}
 	}
 	var sets []map[string]bool
@@ -112,7 +112,7 @@ func evaluate(current *session.Session, projects []domain.Project, found hints, 
 		note(set)
 	}
 	for _, reference := range append(append([]string{}, found.projectNames...), found.projectTags...) {
-		set, label := byName(current, projects, reference, companyKeys)
+		set, label := byName(current, projects, reference, entityKeys)
 		switch len(set) {
 		case 0:
 			return review(ReasonUnknown, "No project is called \""+label+"\".", keys(union)...)
@@ -141,8 +141,8 @@ func evaluate(current *session.Session, projects []domain.Project, found hints, 
 			chosen = project
 		}
 	}
-	if len(companyKeys) > 0 && (chosen.Company == nil || !companyKeys[chosen.Company.OrgKey]) {
-		return review(ReasonConflict, "The company in this file does not match \""+chosen.DisplayName+"\".", chosen.ID)
+	if len(entityKeys) > 0 && (chosen.Entity == nil || !entityKeys[chosen.Entity.OrgKey]) {
+		return review(ReasonConflict, "The entity in this file does not match \""+chosen.DisplayName+"\".", chosen.ID)
 	}
 	if found.personal != nil && *found.personal != chosen.Personal {
 		return review(ReasonConflict, "The personal flag in this file does not match \""+chosen.DisplayName+"\".", chosen.ID)
@@ -209,8 +209,8 @@ func byPath(current *session.Session, projects []domain.Project, projectPath str
 // byName resolves a reference written as a homepage link, a display name
 // or an alias. Brackets, the label after "|", the optional homepage
 // extension, whitespace, case and Unicode form are normalised. A supplied
-// company narrows the candidates; it never selects a project alone.
-func byName(current *session.Session, projects []domain.Project, reference string, companyKeys map[string]bool) (map[string]bool, string) {
+// entity narrows the candidates; it never selects a project alone.
+func byName(current *session.Session, projects []domain.Project, reference string, entityKeys map[string]bool) (map[string]bool, string) {
 	target := strings.TrimSpace(reference)
 	target = strings.TrimSuffix(strings.TrimPrefix(target, "[["), "]]")
 	if index := strings.IndexAny(target, "|#"); index >= 0 {
@@ -245,10 +245,10 @@ func byName(current *session.Session, projects []domain.Project, reference strin
 			set[project.ID] = true
 		}
 	}
-	if len(set) > 1 && len(companyKeys) > 0 {
+	if len(set) > 1 && len(entityKeys) > 0 {
 		narrowed := map[string]bool{}
 		for _, project := range projects {
-			if set[project.ID] && project.Company != nil && companyKeys[project.Company.OrgKey] {
+			if set[project.ID] && project.Entity != nil && entityKeys[project.Entity.OrgKey] {
 				narrowed[project.ID] = true
 			}
 		}

@@ -59,6 +59,65 @@ export interface FilingRequest {
 }
 
 /**
+ * Inbox is what the inbox holds now.
+ */
+export interface Inbox {
+    "folder": string;
+    "files": InboxFile[] | null;
+
+    /**
+     * Blocked counts files that cannot be read.
+     */
+    "blocked": number;
+}
+
+/**
+ * InboxFile is one file in the inbox now.
+ */
+export interface InboxFile {
+    "path": string;
+    "name": string;
+    "size": number;
+    "modified": string;
+
+    /**
+     * State is waiting, processing or review.
+     */
+    "state": string;
+
+    /**
+     * Rule names the processing rule that matches the file.
+     */
+    "rule": string;
+    "reason": string;
+
+    /**
+     * ReviewID is set for a file waiting for a decision.
+     */
+    "reviewId": string;
+}
+
+/**
+ * ProcessedItem is one document that left the inbox or was held back.
+ */
+export interface ProcessedItem {
+    "id": string;
+    "name": string;
+    "sourcePath": string;
+    "currentPath": string;
+    "rule": string;
+    "status": string;
+    "message": string;
+    "processedAt": string;
+    "size": number;
+    "people": linkedPerson[] | null;
+    "projects": linkedProject[] | null;
+    "tags": string[] | null;
+    "unmatched": string[] | null;
+    "summary": string;
+}
+
+/**
  * ReviewDetail is what the review workspace shows for a selected item.
  */
 export interface ReviewDetail {
@@ -108,6 +167,30 @@ export interface ReviewItem {
 }
 
 /**
+ * Rule matches inbox files to the way they are processed. Rules can run
+ * programs, so they are kept on this device and never travel with the
+ * dossier.
+ */
+export interface Rule {
+    "id": string;
+    "name": string;
+
+    /**
+     * Pattern is a glob such as "inbox/meetings/*.json"; "**" spans folders.
+     */
+    "pattern": string;
+    "kind": string;
+    "command": string;
+    "instructions": string;
+
+    /**
+     * Destination is the folder files go to; empty follows the project.
+     */
+    "destination": string;
+    "enabled": boolean;
+}
+
+/**
  * Status tells the footer about intake.
  */
 export interface Status {
@@ -142,6 +225,23 @@ export interface Suggestion {
     "color": string;
     "initial": string;
     "iconAddress": string;
-    "company": string;
+    "entity": string;
     "personal": boolean;
+}
+
+/**
+ * linkedPerson is a person a document is tied to.
+ */
+export interface linkedPerson {
+    "id": string;
+    "name": string;
+    "email": string;
+}
+
+/**
+ * linkedProject is a project a document is tied to.
+ */
+export interface linkedProject {
+    "id": string;
+    "name": string;
 }

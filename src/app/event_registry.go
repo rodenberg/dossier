@@ -19,4 +19,6 @@ func init() {
 	application.RegisterEvent[domain.FilesDroppedEvent](domain.EventFilesDropped)
 	application.RegisterEvent[domain.NoticeEvent](domain.EventNotice)
 	application.RegisterEvent[domain.NavigateEvent](domain.EventNavigate)
+	application.RegisterEvent[domain.InboxChangedEvent](domain.EventInboxChanged)
+	application.RegisterEvent[domain.TodosChangedEvent](domain.EventTodosChanged)
 }

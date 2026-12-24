@@ -1,9 +1,12 @@
+import { LogsSettings } from './logs-settings';
+import { AgentsSettings } from './agents-settings';
+import { ModelsSettings } from './models-settings';
 import { Component, inject } from '@angular/core';
 import { Service as Settings } from '@backend/features/settings';
 import { UiStore, type SettingsSection } from '@core/ui-store';
 import { Icon, type IconName } from '@shared/icon';
 import { AppearanceSettings } from './appearance-settings';
-import { CompaniesSettings } from './companies-settings';
+import { EntitiesSettings } from './entities-settings';
 import { FilesSettings } from './files-settings';
 import { GeneralSettings } from './general-settings';
 import { TagsSettings } from './tags-settings';
@@ -32,11 +35,11 @@ const SECTIONS: SectionEntry[] = [
     description: 'Choose what appears in this dossier and how files are processed.',
   },
   {
-    key: 'companies',
-    label: 'Companies',
+    key: 'entities',
+    label: 'Entities',
     icon: 'buildings',
-    title: 'Companies',
-    description: 'Keep the flat list of companies that projects belong to.',
+    title: 'Entities',
+    description: 'Entities that projects belong to. One can sit inside another.',
   },
   {
     key: 'tags',
@@ -44,6 +47,27 @@ const SECTIONS: SectionEntry[] = [
     icon: 'tag',
     title: 'Tags',
     description: 'Keep the shared tags that projects carry into their folders.',
+  },
+  {
+    key: 'models',
+    label: 'Models',
+    icon: 'command',
+    title: 'Models',
+    description: 'Choose the models that answer questions and process rules.',
+  },
+  {
+    key: 'agents',
+    label: 'agents.md',
+    icon: 'edit',
+    title: 'agents.md',
+    description: 'Instructions for agents, kept at the root of the dossier folder.',
+  },
+  {
+    key: 'logs',
+    label: 'Logs',
+    icon: 'clock',
+    title: 'Logs',
+    description: 'What was indexed, filed, moved and removed in the last 90 days.',
   },
   {
     key: 'appearance',
@@ -66,8 +90,11 @@ const SECTIONS: SectionEntry[] = [
     Icon,
     GeneralSettings,
     FilesSettings,
-    CompaniesSettings,
+    EntitiesSettings,
     TagsSettings,
+    ModelsSettings,
+    AgentsSettings,
+    LogsSettings,
     AppearanceSettings,
   ],
   host: { '(document:keydown.escape)': 'onEscape($event)' },
@@ -103,7 +130,7 @@ const SECTIONS: SectionEntry[] = [
       aria-modal="true"
       [attr.aria-label]="current().title + ' settings'"
     >
-      <div class="column">
+      <div class="column" [class.wide]="ui.settingsSection() === 'agents'">
         <header>
           <div>
             <h2>{{ current().title }}</h2>
@@ -120,11 +147,20 @@ const SECTIONS: SectionEntry[] = [
           @case ('files') {
             <app-files-settings />
           }
-          @case ('companies') {
-            <app-companies-settings />
+          @case ('entities') {
+            <app-entities-settings />
           }
           @case ('tags') {
             <app-tags-settings />
+          }
+          @case ('models') {
+            <app-models-settings />
+          }
+          @case ('agents') {
+            <app-agents-settings />
+          }
+          @case ('logs') {
+            <app-logs-settings />
           }
           @case ('appearance') {
             <app-appearance-settings />
@@ -211,6 +247,9 @@ const SECTIONS: SectionEntry[] = [
       max-width: 576px;
       margin: 0 auto;
       padding: 22px 26px 52px;
+    }
+    .column.wide {
+      max-width: 960px;
     }
     header {
       display: flex;

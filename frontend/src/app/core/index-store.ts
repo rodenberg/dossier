@@ -21,19 +21,12 @@ export class IndexStore {
     if (!status) {
       return '';
     }
-    // The dossier database waiting to be published also needs attention.
-    if (this.workspace.state().publication.state === 'paused' && status.state !== 'scanning') {
-      return LABELS['attention'];
-    }
     return LABELS[status.state] ?? status.state;
   });
   readonly tone = computed(() => {
     const status = this.status();
     if (!status) {
       return 'idle';
-    }
-    if (this.workspace.state().publication.state === 'paused') {
-      return 'attention';
     }
     return status.state;
   });
@@ -42,11 +35,20 @@ export class IndexStore {
     onRuntimeEvent('scan:progress', () => void this.reload());
   }
 
+  private request = 0;
+  private loadedSequence = -1;
+
   async reload(): Promise<void> {
-    if (!this.workspace.open()) {
+    const request = ++this.request;
+    const sequence = this.workspace.sequence();
+    const switched = this.loadedSequence !== sequence;
+    this.loadedSequence = sequence;
+    if (switched || !this.workspace.open()) {
       this.status.set(undefined);
-      return;
+      if (!this.workspace.open()) return;
     }
-    this.status.set(await Indexing.Status());
+    const status = await Indexing.Status();
+    if (request !== this.request || sequence !== this.workspace.sequence()) return;
+    this.status.set(status);
   }
 }

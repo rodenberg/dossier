@@ -1,6 +1,7 @@
 package indexing
 
 import (
+	"dossier/src/shared/database"
 	"log/slog"
 	"os"
 	"sort"
@@ -11,6 +12,7 @@ import (
 	"dossier/src/domain"
 	"dossier/src/shared/catalogrows"
 	"dossier/src/shared/filetypes"
+	"dossier/src/shared/mentions"
 	"dossier/src/shared/pathkeys"
 	"dossier/src/shared/session"
 	"dossier/src/shared/visibility"
@@ -192,6 +194,9 @@ func (service *Service) Changed(current *session.Session, relativePaths []string
 			changedFolders = append(changedFolders, folder)
 		}
 		service.resolvePendingLinks(run)
+		if err := mentions.Relink(current); err != nil {
+			slog.Warn("linking mentions", "error", err.Error())
+		}
 		service.publisher.Publish(domain.EventTreeChanged, domain.TreeChangedEvent{Folders: changedFolders, Files: run.changedFiles})
 		service.requestPublish(false)
 	}
@@ -221,7 +226,11 @@ func (service *Service) rescanFolders(run *scanRun, folders []string) bool {
 		folder := queue[0]
 		queue = queue[1:]
 		key := current.Key(folder)
-		if visited[key] || !run.rules.Eligible(folder, true) || insidePackage(folder) {
+		// Nothing in the sandbox is indexed, but the tree still follows it.
+		if run.rules.InSandbox(folder) {
+			run.changedFolders[folder] = true
+		}
+		if visited[key] || !run.rules.Indexed(folder, true) || insidePackage(folder) {
 			continue
 		}
 		visited[key] = true
@@ -250,7 +259,7 @@ func (service *Service) rescanFolders(run *scanRun, folders []string) bool {
 				continue
 			}
 			child := pathkeys.Join(folder, entry.Name())
-			if !run.rules.Eligible(child, information.IsDir()) {
+			if !run.rules.Indexed(child, information.IsDir()) {
 				continue
 			}
 			if information.IsDir() {
@@ -285,7 +294,7 @@ func (service *Service) rescanFolders(run *scanRun, folders []string) bool {
 				continue
 			}
 			// The same presence check a full scan makes.
-			if _, information, err := current.Locate(row.path); err == nil && information != nil && run.rules.Eligible(row.path, false) {
+			if _, information, err := current.Locate(row.path); err == nil && information != nil && run.rules.Indexed(row.path, false) {
 				continue
 			}
 			missing = append(missing, row)
@@ -329,6 +338,10 @@ func loadFolderFiles(current *session.Session, folder string) map[string]fileRow
 			known[key] = row
 		}
 	}
+	rows.Close()
+	if err := markStale(current, known); err != nil {
+		slog.Warn("reading the content index", "error", err.Error())
+	}
 	return known
 }
 
@@ -354,7 +367,7 @@ func (service *Service) dropMissingChildren(run *scanRun, folder string) {
 		if err != nil {
 			continue
 		}
-		if _, statError := os.Lstat(absolute); os.IsNotExist(statError) || !run.rules.Eligible(child, true) {
+		if _, statError := os.Lstat(absolute); os.IsNotExist(statError) || !run.rules.Indexed(child, true) {
 			service.dropFolder(run, child)
 		}
 	}
@@ -383,7 +396,7 @@ func (service *Service) dropFolder(run *scanRun, folder string) {
 		return
 	}
 	for _, identifier := range identifiers {
-		_, _ = current.Local.Exec(`DELETE FROM search_documents WHERE rowid = ?`, identifier)
+		_ = database.RemoveDocument(current.Index, identifier)
 	}
 	run.changedFolders[pathkeys.Parent(folder)] = true
 }

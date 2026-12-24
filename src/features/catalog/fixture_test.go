@@ -62,13 +62,13 @@ func requireKind(t *testing.T, err error, wanted failures.Kind) {
 	}
 }
 
-func mustSaveCompany(t *testing.T, dossier *sessiontest.Dossier, service *Service, input CompanyInput) domain.Company {
+func mustSaveEntity(t *testing.T, dossier *sessiontest.Dossier, service *Service, input EntityInput) domain.Entity {
 	t.Helper()
-	company, err := service.SaveCompany(change(dossier), input)
+	entity, err := service.SaveEntity(change(dossier), input)
 	if err != nil {
-		t.Fatalf("saving company %q: %v", input.Name, err)
+		t.Fatalf("saving entity %q: %v", input.Name, err)
 	}
-	return company
+	return entity
 }
 
 func mustCreateProject(t *testing.T, dossier *sessiontest.Dossier, service *Service, input ProjectInput) ProjectCreated {
@@ -106,8 +106,8 @@ func formOf(project domain.Project) ProjectInput {
 		Status: project.Status, Priority: project.Priority, Ticket: project.Ticket, Repo: project.Repo,
 		Aliases: project.Aliases, Custom: project.Custom,
 	}
-	if project.Company != nil {
-		input.CompanyID = project.Company.ID
+	if project.Entity != nil {
+		input.EntityID = project.Entity.ID
 	}
 	for _, tag := range project.Tags {
 		input.Tags = append(input.Tags, tag.Label)

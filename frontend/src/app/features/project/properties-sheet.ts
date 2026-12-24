@@ -6,6 +6,7 @@ import { ConfirmationStore } from '@core/confirmation-store';
 import { CatalogStore } from '@core/catalog-store';
 import { displayPath } from '@core/paths';
 import { readFailure } from '@core/runtime/failure';
+import { TicketSync } from '@core/ticket-sync';
 import { ToastStore } from '@core/toast-store';
 import { UiStore } from '@core/ui-store';
 import { ViewStore } from '@core/view-store';
@@ -13,6 +14,9 @@ import { WorkspaceStore } from '@core/workspace-store';
 import { Icon } from '@shared/icon';
 import { IconButton } from '@shared/icon-button';
 import { ProjectForm } from './project-form';
+import { LinkedRecords } from './linked-records';
+import { ProjectConfluence } from './project-confluence';
+import { ProjectTicket } from './project-ticket';
 
 /**
  * Project properties, in a 380 pixel sheet on the right. Save first shows
@@ -22,7 +26,7 @@ import { ProjectForm } from './project-form';
  */
 @Component({
   selector: 'app-properties-sheet',
-  imports: [ProjectForm, Icon, IconButton],
+  imports: [LinkedRecords, ProjectForm, ProjectTicket, ProjectConfluence, Icon, IconButton],
   host: { '(document:keydown.escape)': 'onEscape($event)' },
   template: `
     <div class="veil" (click)="close()"></div>
@@ -51,10 +55,27 @@ import { ProjectForm } from './project-form';
             <app-project-form #form [existing]="current" />
           </div>
           @if (!preview() && workspace.writable() && !current.detached) {
-            <button type="button" class="button" [disabled]="busy() || form.dirty()" (click)="homepage(current)">
+            <button
+              type="button"
+              class="button"
+              [disabled]="busy() || form.dirty()"
+              (click)="homepage(current)"
+            >
               Review Dataview homepage…
             </button>
-            <p class="muted">Use saved properties to update the homepage for Obsidian. {{ form.dirty() ? 'Save your edits first.' : '' }}</p>
+            <p class="muted">
+              Use saved properties to update the homepage for Obsidian.
+              {{ form.dirty() ? 'Save your edits first.' : '' }}
+            </p>
+          }
+          @if (!preview()) {
+            @if (current.ticket && !current.detached) {
+              <app-project-ticket [projectId]="current.id" [ticket]="current.ticket" />
+            }
+            @if (current.confluence && !current.detached) {
+              <app-project-confluence [projectId]="current.id" [space]="current.confluence" />
+            }
+            <app-linked-records [projectId]="current.id" (opened)="close()" />
           }
           @if (preview()) {
             <section class="review">
@@ -179,56 +200,11 @@ import { ProjectForm } from './project-form';
     </aside>
     <div class="visually-hidden" aria-live="polite">{{ announcement() }}</div>
   `,
+  styleUrl: './sheet.css',
   styles: `
-    .veil {
-      position: fixed;
-      inset: 0;
-      z-index: 90;
-      background: var(--color-backdrop);
-    }
-    .sheet {
-      position: fixed;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      z-index: 91;
-      display: flex;
-      flex-direction: column;
-      width: min(304px, 100vw);
-      border-left: 1px solid var(--color-border);
-      background: var(--color-raised);
-      box-shadow: var(--shadow-overlay);
-    }
-    header {
-      display: flex;
-      flex: none;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 10px 6px 16px;
-    }
-    h2 {
-      margin: 0;
-      font-size: 16px;
-    }
     h3 {
       margin: 0;
       font-size: var(--text-md);
-    }
-    .body {
-      display: flex;
-      flex: 1;
-      flex-direction: column;
-      gap: var(--space-4);
-      min-height: 0;
-      padding: 6px 16px 16px;
-    }
-    footer {
-      display: flex;
-      flex: none;
-      justify-content: flex-end;
-      gap: 10px;
-      padding: 12px 16px;
-      border-top: 1px solid var(--color-border);
     }
     dl {
       margin: 0;
@@ -311,6 +287,7 @@ export class PropertiesSheet {
   private readonly catalog = inject(CatalogStore);
   private readonly view = inject(ViewStore);
   private readonly toasts = inject(ToastStore);
+  private readonly tickets = inject(TicketSync);
   private readonly form = viewChild<ProjectForm>('form');
   private readonly opener = document.activeElement as HTMLElement | null;
 
@@ -369,12 +346,19 @@ export class PropertiesSheet {
       const confirmed = await this.confirmations.ask({
         title: 'Update the homepage for Dataview?',
         message: 'Only ' + preview.path + ' will change. The note body and tags stay in place.',
-        details: preview.changes.map(change => change.field + ' · ' + (change.from || 'Unset') + ' → ' + (change.to || 'Remove')),
+        details: preview.changes.map(
+          (change) =>
+            change.field + ' · ' + (change.from || 'Unset') + ' → ' + (change.to || 'Remove'),
+        ),
         confirmLabel: 'Update homepage',
         tone: 'primary',
       });
       if (!confirmed || sequence !== this.workspace.sequence()) return;
-      await Catalog.UpdateHomepage(this.workspace.mutation(preview.revision), project.id, preview.token);
+      await Catalog.UpdateHomepage(
+        this.workspace.mutation(preview.revision),
+        project.id,
+        preview.token,
+      );
       void this.view.reloadInPlace(true);
       this.toasts.show('Updated ' + preview.path, 'success');
     } catch (error) {
@@ -421,6 +405,10 @@ export class PropertiesSheet {
         project.id,
         this.pending,
       );
+      // A changed ticket is read, or the details of the old one removed.
+      if (this.pending.ticket !== project.ticket || this.pending.entityId !== project.entity?.id) {
+        await this.tickets.sync(project.id);
+      }
       await this.catalog.reload();
       void this.view.reloadInPlace(true);
       const written = summary.created + summary.rewritten;

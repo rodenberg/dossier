@@ -21,8 +21,12 @@ export class ThemeStore {
   readonly lightTheme = signal(DEFAULT_LIGHT);
   readonly darkTheme = signal(DEFAULT_DARK);
   readonly themes = signal<ColorTheme[]>([]);
-  readonly lightThemes = computed(() => this.themes().filter((theme) => theme.appearance === 'light'));
-  readonly darkThemes = computed(() => this.themes().filter((theme) => theme.appearance === 'dark'));
+  readonly lightThemes = computed(() =>
+    this.themes().filter((theme) => theme.appearance === 'light'),
+  );
+  readonly darkThemes = computed(() =>
+    this.themes().filter((theme) => theme.appearance === 'dark'),
+  );
 
   private readonly systemDark = window.matchMedia('(prefers-color-scheme: dark)');
   private appliedTokens: string[] = [];

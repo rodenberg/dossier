@@ -15,7 +15,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
- * Facets returns the projects, companies, tags and file types to filter on.
+ * Facets returns the projects, entities, tags and file types to filter on.
  */
 export function Facets(): $CancellablePromise<$models.Facets> {
     return $Call.ByID(2195763777);

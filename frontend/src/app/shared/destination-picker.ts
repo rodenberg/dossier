@@ -66,8 +66,8 @@ const SEARCH_DELAY_MILLISECONDS = 120;
                     <app-icon name="folder" [size]="15" />
                   }
                   <span class="path">{{ destination.label }}</span>
-                  @if (destination.company) {
-                    <span class="chip small">{{ destination.company }}</span>
+                  @if (destination.entity) {
+                    <span class="chip small">{{ destination.entity }}</span>
                   }
                   @if (destination.personal) {
                     <span class="chip small">Personal</span>

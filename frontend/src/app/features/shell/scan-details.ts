@@ -6,7 +6,6 @@ import { Service as Intake } from '@backend/features/intake';
 import type { Status as IntakeStatus } from '@backend/features/intake';
 import { Service as Workspace } from '@backend/features/workspace';
 import { Service as Files } from '@backend/features/files';
-import { ConfirmationStore } from '@core/confirmation-store';
 import { IndexStore } from '@core/index-store';
 import { ToastStore } from '@core/toast-store';
 import { UiStore } from '@core/ui-store';
@@ -112,22 +111,13 @@ export function formatMoment(value: string | Date | null | undefined): string {
           </p>
         }
       }
-      @if (publication().state === 'pending' || publication().state === 'paused') {
+      @if (publication().state === 'pending') {
         <p class="notice">
           <app-icon name="database" [size]="14" />
-          {{ publication().message || 'Changes saved locally. Dossier database update pending.' }}
+          {{ publication().message || 'Changes saved. Backup of the dossier database pending.' }}
         </p>
         <div class="actions">
-          @if (publication().state === 'paused') {
-            <button type="button" class="button small" (click)="resolve('keepLocal')">
-              Keep this Mac's version
-            </button>
-            <button type="button" class="button small" (click)="resolve('useFolder')">
-              Use the folder's version
-            </button>
-          } @else {
-            <button type="button" class="button small" (click)="publish()">Retry now</button>
-          }
+          <button type="button" class="button small" (click)="publish()">Retry now</button>
         </div>
       }
       @if (failures().length) {
@@ -137,7 +127,12 @@ export function formatMoment(value: string | Date | null | undefined): string {
             <li>
               <span class="path" [title]="pair.pdfPath">{{ pair.pdfPath }}</span>
               <span class="muted">{{ pair.message }}</span>
-              <button type="button" class="button small" [disabled]="retrying() !== '' || !workspace.writable()" (click)="retry(pair)">
+              <button
+                type="button"
+                class="button small"
+                [disabled]="retrying() !== '' || !workspace.writable()"
+                (click)="retry(pair)"
+              >
                 {{ retrying() === pair.pdfPath ? 'Converting…' : 'Retry' }}
               </button>
             </li>
@@ -148,7 +143,9 @@ export function formatMoment(value: string | Date | null | undefined): string {
         <details>
           <summary>Recent activity</summary>
           @for (entry of activity(); track $index) {
-            <p><span class="muted">{{ moment(entry.at) }}</span> {{ entry.message }}</p>
+            <p>
+              <span class="muted">{{ moment(entry.at) }}</span> {{ entry.message }}
+            </p>
           }
         </details>
       }
@@ -254,8 +251,14 @@ export function formatMoment(value: string | Date | null | undefined): string {
       grid-row: 1 / span 2;
       grid-column: 2;
     }
-    details { overflow-wrap:anywhere; font-size:var(--text-sm); }
-    summary { cursor:pointer; font-weight:600; }
+    details {
+      overflow-wrap: anywhere;
+      font-size: var(--text-sm);
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
     .actions,
     footer {
       display: flex;
@@ -271,7 +274,6 @@ export class ScanDetails {
   protected readonly index = inject(IndexStore);
   protected readonly workspace = inject(WorkspaceStore);
   private readonly toasts = inject(ToastStore);
-  private readonly confirmations = inject(ConfirmationStore);
   protected readonly publication = computed(() => this.workspace.state().publication);
   /** Inbox files still being written, and ones that cannot be read. */
   protected readonly intake = signal<IntakeStatus | undefined>(undefined);
@@ -284,7 +286,11 @@ export class ScanDetails {
   private async refresh(): Promise<void> {
     const sequence = this.workspace.sequence();
     try {
-      const [status, failures, activity] = await Promise.all([Intake.Status(), PDFConversion.Failures(), Indexing.Activity()]);
+      const [status, failures, activity] = await Promise.all([
+        Intake.Status(),
+        PDFConversion.Failures(),
+        Indexing.Activity(),
+      ]);
       if (this.workspace.sequence() !== sequence) return;
       this.intake.set(status);
       this.failures.set(failures ?? []);
@@ -299,7 +305,10 @@ export class ScanDetails {
     this.retrying.set(pair.pdfPath);
     try {
       const result = await PDFConversion.Convert(this.workspace.mutation(), pair.pdfPath);
-      this.toasts.show(result.message, result.partial ? 'warning' : result.created ? 'success' : 'information');
+      this.toasts.show(
+        result.message,
+        result.partial ? 'warning' : result.created ? 'success' : 'information',
+      );
     } catch (error) {
       this.toasts.showFailure(error);
     } finally {
@@ -375,28 +384,6 @@ export class ScanDetails {
     } catch (error) {
       this.toasts.showFailure(error);
       await this.workspace.refresh();
-    }
-  }
-
-  protected async resolve(choice: 'keepLocal' | 'useFolder'): Promise<void> {
-    const keep = choice === 'keepLocal';
-    const confirmed = await this.confirmations.ask({
-      title: keep ? "Keep this Mac's version?" : "Use the folder's version?",
-      message: keep
-        ? 'The dossier database in the folder is replaced by the one on this Mac. The folder version is kept as a local backup.'
-        : 'This Mac takes the dossier database from the folder. Its own version is kept as a local backup.',
-      confirmLabel: keep ? "Keep this Mac's version" : "Use the folder's version",
-      tone: 'primary',
-    });
-    if (!confirmed) {
-      return;
-    }
-    try {
-      await Workspace.ResolvePublication(this.workspace.mutation(), choice);
-      await this.workspace.refresh();
-      this.toasts.show('The dossier database is up to date', 'success');
-    } catch (error) {
-      this.toasts.showFailure(error);
     }
   }
 }

@@ -21,7 +21,7 @@ export function readableTextColor(hex: string): string {
 }
 
 /**
- * The tile of a project or a company: its uploaded image when it has one,
+ * The tile of a project or an entity: its uploaded image when it has one,
  * a coloured initial otherwise. The image wins over the initial.
  */
 @Component({

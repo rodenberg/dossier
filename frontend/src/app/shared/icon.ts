@@ -26,6 +26,7 @@ const ICON_GLYPHS = {
   search: '\u{e30c}', // magnifying-glass
   zoomIn: '\u{e310}', // magnifying-glass-plus
   zoomOut: '\u{e30e}', // magnifying-glass-minus
+  sparkle: '\u{e6a2}', // sparkle
   filter: '\u{e268}', // funnel-simple
   tray: '\u{e4aa}', // tray
   sliders: '\u{e434}', // sliders-horizontal
@@ -67,6 +68,7 @@ const ICON_GLYPHS = {
   download: '\u{e20c}', // download-simple
   upload: '\u{e4c0}', // upload-simple
   house: '\u{e2c2}', // house
+  meetings: '\u{e7b4}', // calendar-dots
 } as const;
 
 /** Name of an available icon. */

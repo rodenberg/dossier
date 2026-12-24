@@ -119,7 +119,7 @@ status: active
 
 	// The key order of a new sidecar is the order of the contract.
 	full := exampleProperties()
-	full.Icon = "asset-7f3a"
+	full.Icon, full.Confluence = "asset-7f3a", "ENG"
 	_, document, err := Parse([]byte(mustRender(t, full)))
 	if err != nil {
 		t.Fatal(err)
@@ -583,8 +583,8 @@ func TestDeltaNamesChangedFields(t *testing.T) {
 		{"nothing", func(*Properties) {}, nil},
 		{"project identifier", func(properties *Properties) { properties.ProjectID = "0b2f6a1e-3c8d-4d0f-9e55-1f2a3b4c5d6e" }, []string{FieldProjectID}},
 		{"display name", func(properties *Properties) { properties.Project = "Annual planning 2027" }, []string{FieldProject}},
-		{"company", func(properties *Properties) { properties.OrgKey = "acme" }, []string{FieldOrg}},
-		{"company removed", func(properties *Properties) { properties.OrgKey = "" }, []string{FieldOrg}},
+		{"entity", func(properties *Properties) { properties.OrgKey = "acme" }, []string{FieldOrg}},
+		{"entity removed", func(properties *Properties) { properties.OrgKey = "" }, []string{FieldOrg}},
 		{"personal", func(properties *Properties) { properties.Personal = true }, []string{FieldPersonal}},
 		{"status", func(properties *Properties) { properties.Status = "done" }, []string{FieldStatus}},
 		{"priority", func(properties *Properties) { properties.Priority = "low" }, []string{FieldPriority}},
@@ -616,7 +616,7 @@ func TestDeltaNamesChangedFields(t *testing.T) {
 		{"repeated tag", func(properties *Properties) { properties.Tags = []string{"finance", "reporting", "Finance"} }, nil},
 		{"colour case", func(properties *Properties) { properties.Color = "#087565" }, nil},
 		{"status case and spaces", func(properties *Properties) { properties.Status = " Active " }, nil},
-		{"company case", func(properties *Properties) { properties.OrgKey = "PPFA" }, nil},
+		{"entity case", func(properties *Properties) { properties.OrgKey = "PPFA" }, nil},
 		{"spaces around text", func(properties *Properties) {
 			properties.Project, properties.Ticket, properties.Repo = " Annual planning ", " EXAMPLE-42", "~/Work/example "
 		}, nil},
@@ -911,7 +911,7 @@ personal: true
 	})
 }
 
-func TestLegacyNeverInfersCompany(t *testing.T) {
+func TestLegacyNeverInfersEntity(t *testing.T) {
 	const homepage = `---
 type: project
 status: active
@@ -927,14 +927,14 @@ aliases: [PPFA annual plan]
 		t.Fatal(err)
 	}
 	if properties.OrgKey != "" {
-		t.Errorf("a company was inferred: %q", properties.OrgKey)
+		t.Errorf("an entity was inferred: %q", properties.OrgKey)
 	}
 	if normalized := properties.Normalize(); normalized.OrgKey != "" {
-		t.Errorf("normalization assigned a company: %q", normalized.OrgKey)
+		t.Errorf("normalization assigned an entity: %q", normalized.OrgKey)
 	}
 	for _, conversion := range conversions {
 		if conversion.Field == FieldOrg {
-			t.Errorf("a company conversion was proposed without an org field: %+v", conversion)
+			t.Errorf("an entity conversion was proposed without an org field: %+v", conversion)
 		}
 	}
 	// The ticket and the repository are imported as plain text references.
@@ -945,7 +945,7 @@ aliases: [PPFA annual plan]
 	// The sidecar written from it carries no org line.
 	properties.ProjectID, properties.Project = exampleProjectID, "PPFA annual planning"
 	if rendered := mustRender(t, properties); strings.Contains(rendered, "org:") {
-		t.Errorf("the sidecar assigns a company:\n%s", rendered)
+		t.Errorf("the sidecar assigns an entity:\n%s", rendered)
 	}
 
 	// An org field without a usable value stays unassigned and proposes no
@@ -956,11 +956,11 @@ aliases: [PPFA annual plan]
 			t.Fatalf("%q: %v", written, err)
 		}
 		if properties.OrgKey != "" {
-			t.Errorf("%q gave the company %q", written, properties.OrgKey)
+			t.Errorf("%q gave the entity %q", written, properties.OrgKey)
 		}
 		for _, conversion := range conversions {
 			if conversion.Field == FieldOrg && !conversion.Review {
-				t.Errorf("%q proposes the company conversion %+v", written, conversion)
+				t.Errorf("%q proposes the entity conversion %+v", written, conversion)
 			}
 			if strings.Contains(conversion.To, "[[]]") {
 				t.Errorf("%q proposes an empty link: %+v", written, conversion)
@@ -968,7 +968,7 @@ aliases: [PPFA annual plan]
 		}
 	}
 
-	// An explicit org is the only source of a company.
+	// An explicit org is the only source of an entity.
 	explicit, conversions, err := Legacy([]byte("---\norg: \"[[acme]]\"\nticket: PPFA-1\n---\n"))
 	if err != nil {
 		t.Fatal(err)

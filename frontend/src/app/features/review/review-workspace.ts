@@ -4,6 +4,7 @@ import { Service as Files } from '@backend/features/files';
 import { Service as Intake } from '@backend/features/intake';
 import type { FilingPreview, ReviewDetail, ReviewItem, Suggestion } from '@backend/features/intake';
 import { displayPath } from '@core/paths';
+import { ConfirmationStore } from '@core/confirmation-store';
 import { ReviewStore } from '@core/review-store';
 import { ToastStore } from '@core/toast-store';
 import { TreeStore } from '@core/tree-store';
@@ -159,9 +160,9 @@ import { ProjectTile } from '@shared/project-tile';
                           <span class="muted"> / {{ suggestion.subfolder }}</span>
                         }
                       </span>
-                      @if (suggestion.company) {
+                      @if (suggestion.entity) {
                         <span class="chip"
-                          ><app-icon name="buildings" [size]="12" /> {{ suggestion.company }}</span
+                          ><app-icon name="buildings" [size]="12" /> {{ suggestion.entity }}</span
                         >
                       }
                       @if (suggestion.personal) {
@@ -231,7 +232,7 @@ import { ProjectTile } from '@shared/project-tile';
                         [checked]="keepBoth()"
                         (change)="keepBoth.set($any($event.target).checked)"
                       />
-                      Keep both, under a numbered name
+                      Keep both as {{ label(preview.finalPath) }}
                     </label>
                   }
                 }
@@ -244,7 +245,7 @@ import { ProjectTile } from '@shared/project-tile';
                 <button
                   type="button"
                   class="button"
-                  [disabled]="!canMove() || busy()"
+                  [disabled]="!workspace.writable() || destination() === undefined || busy()"
                   (click)="move(true)"
                 >
                   Move selected ({{ checked().size }})
@@ -498,6 +499,7 @@ export class ReviewWorkspace {
   protected readonly review = inject(ReviewStore);
   protected readonly view = inject(ViewStore);
   protected readonly workspace = inject(WorkspaceStore);
+  private readonly confirmations = inject(ConfirmationStore);
   private readonly toasts = inject(ToastStore);
   private readonly tree = inject(TreeStore);
   private readonly ui = inject(UiStore);
@@ -530,7 +532,10 @@ export class ReviewWorkspace {
     effect(() => {
       const items = this.review.items();
       untracked(() => {
+        const present = new Set(items.map((item) => item.id));
+        this.checked.update((checked) => new Set([...checked].filter((id) => present.has(id))));
         if (items.length === 0) {
+          this.detailRequest++;
           this.selectedId.set('');
           this.detail.set(undefined);
           return;
@@ -556,6 +561,7 @@ export class ReviewWorkspace {
   }
 
   protected select(item: ReviewItem): void {
+    this.detail.set(undefined);
     this.selectedId.set(item.id);
     this.destination.set(undefined);
     this.filing.set(undefined);
@@ -588,14 +594,17 @@ export class ReviewWorkspace {
   }
 
   protected choose(folder: string): void {
+    this.filing.set(undefined);
     this.destination.set(folder);
     this.keepBoth.set(false);
     const identifier = this.selectedId();
-    void Intake.PreviewFiling(identifier, folder).then((preview) => {
-      if (this.selectedId() === identifier && this.destination() === folder) {
-        this.filing.set(preview);
-      }
-    });
+    void Intake.PreviewFiling(identifier, folder)
+      .then((preview) => {
+        if (this.selectedId() === identifier && this.destination() === folder) {
+          this.filing.set(preview);
+        }
+      })
+      .catch((error) => this.toasts.showFailure(error));
   }
 
   /** Creates a folder in the chosen destination and files there instead. */
@@ -630,28 +639,64 @@ export class ReviewWorkspace {
   /** Files the selected item, or every checked one, into the destination. */
   protected async move(all: boolean): Promise<void> {
     const folder = this.destination();
-    if (folder === undefined) {
-      return;
-    }
+    if (folder === undefined || this.busy()) return;
     const identifiers = all ? [...this.checked()] : [this.selectedId()];
+    const sequence = this.workspace.sequence();
+    const mutation = this.workspace.mutation();
     this.busy.set(true);
     try {
-      const outcomes =
-        (await Intake.FileItems(
-          this.workspace.mutation(),
-          identifiers.map((itemId) => ({
-            itemId,
+      const previews = all
+        ? ((await Intake.PreviewBatch(identifiers, folder)) ?? [])
+        : [this.filing()];
+      if (sequence !== this.workspace.sequence() || previews.length !== identifiers.length) return;
+      const requests = previews.flatMap((preview, index) => {
+        if (!preview || !(preview.valid || (preview.collision && (all || this.keepBoth()))))
+          return [];
+        return [
+          {
+            itemId: identifiers[index],
             folderPath: folder,
-            collision: this.keepBoth() ? 'keepBoth' : '',
-            // Empty leaves the destination unpinned, as before the field existed.
-            expectedPath: '',
-          })),
-        )) ?? [];
+            collision: preview.collision ? 'keepBoth' : '',
+            expectedPath: preview.finalPath,
+          },
+        ];
+      });
+      if (!requests.length) {
+        this.toasts.show(previews[0]?.message || 'Choose another destination.', 'warning');
+        return;
+      }
+      if (all) {
+        const names = new Map(this.review.items().map((item) => [item.id, item.name]));
+        const confirmed = await this.confirmations.ask({
+          title: 'Review selected files',
+          message: 'Numbered names keep both copies. Unavailable files stay in review.',
+          details: previews.map(
+            (preview, index) =>
+              (names.get(identifiers[index]) ?? 'Unavailable') +
+              ' → ' +
+              (preview?.valid || preview?.collision
+                ? preview.finalPath
+                : (preview?.message ?? 'Unavailable')),
+          ),
+          confirmLabel: 'Move ' + requests.length + (requests.length === 1 ? ' file' : ' files'),
+          tone: 'primary',
+        });
+        if (!confirmed || sequence !== this.workspace.sequence()) return;
+      }
+      const outcomes = (await Intake.FileItems(mutation, requests)) ?? [];
+      if (sequence !== this.workspace.sequence()) return;
       const moved = outcomes.filter((outcome) => outcome.moved);
       const failed = outcomes.filter((outcome) => !outcome.moved);
       // Failed items stay selected for a retry.
-      this.checked.set(new Set(failed.map((outcome) => outcome.itemId)));
+      this.checked.update((checked) => {
+        const next = new Set(checked);
+        for (const outcome of moved) next.delete(outcome.itemId);
+        for (const outcome of failed) next.add(outcome.itemId);
+        return next;
+      });
       await this.review.reload();
+      if (this.destination() === folder && failed.some((item) => item.itemId === this.selectedId()))
+        this.choose(folder);
       void this.tree.refresh([folder]);
       for (const outcome of moved) {
         this.toasts.show(outcome.message, 'success', [
@@ -666,7 +711,9 @@ export class ReviewWorkspace {
       for (const outcome of failed) {
         this.toasts.show(outcome.message, 'error');
       }
-      this.announcement.set(`${moved.length} moved, ${failed.length} not moved`);
+      this.announcement.set(
+        `${moved.length} moved, ${identifiers.length - moved.length} not moved`,
+      );
     } catch (error) {
       this.toasts.showFailure(error);
     } finally {

@@ -19,11 +19,20 @@ import * as domain$0 from "../../domain/models.js";
 import * as $models from "./models.js";
 
 /**
- * ArchiveCompany archives or restores a company. An archived company keeps
+ * AddProperties gives a folder that has none its "_.md", which makes it a
+ * project where it stands, and copies it to the folders below. A "_.md"
+ * written by hand keeps its own keys, and its values are added to the form.
+ */
+export function AddProperties(mutation: domain$0.Mutation, folderPath: string, input: $models.ProjectInput): $CancellablePromise<$models.PropagationSummary> {
+    return $Call.ByID(2157682710, mutation, folderPath, input);
+}
+
+/**
+ * ArchiveEntity archives or restores an entity. An archived entity keeps
  * its projects, leaves the pickers and stops being the default.
  */
-export function ArchiveCompany(mutation: domain$0.Mutation, companyID: string, archived: boolean): $CancellablePromise<void> {
-    return $Call.ByID(3649905889, mutation, companyID, archived);
+export function ArchiveEntity(mutation: domain$0.Mutation, entityID: string, archived: boolean): $CancellablePromise<void> {
+    return $Call.ByID(577767209, mutation, entityID, archived);
 }
 
 /**
@@ -54,12 +63,12 @@ export function CreateProject(mutation: domain$0.Mutation, input: $models.Projec
 }
 
 /**
- * DeleteCompany deletes a company. One that still has projects is refused
- * unless reassignTo names where they go: another company identifier, or
+ * DeleteEntity deletes an entity. One that still has projects is refused
+ * unless reassignTo names where they go: another entity identifier, or
  * "unassigned".
  */
-export function DeleteCompany(mutation: domain$0.Mutation, companyID: string, reassignTo: string): $CancellablePromise<void> {
-    return $Call.ByID(3764718694, mutation, companyID, reassignTo);
+export function DeleteEntity(mutation: domain$0.Mutation, entityID: string, reassignTo: string): $CancellablePromise<void> {
+    return $Call.ByID(2014028216, mutation, entityID, reassignTo);
 }
 
 /**
@@ -86,11 +95,18 @@ export function FolderCount(projectID: string): $CancellablePromise<number> {
 }
 
 /**
- * ListCompanies returns the companies with their usage counts, archived
+ * LinkedRecords lists what is tied to a project, the latest first.
+ */
+export function LinkedRecords(projectID: string): $CancellablePromise<$models.Linked[] | null> {
+    return $Call.ByID(3978696973, projectID);
+}
+
+/**
+ * ListEntities returns the entities with their usage counts, archived
  * ones last.
  */
-export function ListCompanies(): $CancellablePromise<domain$0.Company[] | null> {
-    return $Call.ByID(2599627155);
+export function ListEntities(): $CancellablePromise<domain$0.Entity[] | null> {
+    return $Call.ByID(2171946191);
 }
 
 /**
@@ -155,10 +171,27 @@ export function Project(projectID: string): $CancellablePromise<domain$0.Project
 }
 
 /**
+ * ProjectActivity tells when something in each project last changed: its
+ * newest indexed file, or its folder when that is newer.
+ */
+export function ProjectActivity(): $CancellablePromise<{ [_ in string]?: string } | null> {
+    return $Call.ByID(1675595096);
+}
+
+/**
  * ProjectOf is ContextFor for the window: the project a path belongs to.
  */
 export function ProjectOf(relativePath: string, isDirectory: boolean): $CancellablePromise<domain$0.ProjectContext | null> {
     return $Call.ByID(1342219836, relativePath, isDirectory);
+}
+
+/**
+ * PropertiesOfFolder finds the properties of any folder. A readable managed
+ * "_.md" is taken in when the catalog does not know its project, or has lost
+ * the folder of that project; nothing is written to the dossier.
+ */
+export function PropertiesOfFolder(folderPath: string): $CancellablePromise<$models.FolderProperties> {
+    return $Call.ByID(4192457448, folderPath);
 }
 
 /**
@@ -187,17 +220,17 @@ export function RetryPropagation(mutation: domain$0.Mutation, projectID: string)
 }
 
 /**
- * SaveCompany creates or edits a company. Names are unique after
+ * SaveEntity creates or edits an entity. Names are unique after
  * normalisation; the identifier is kept across renames, and a rename never
  * renames an org note. Setting the default clears the previous one in the
  * same transaction and affects future projects only.
  */
-export function SaveCompany(mutation: domain$0.Mutation, input: $models.CompanyInput): $CancellablePromise<domain$0.Company> {
-    return $Call.ByID(2009631512, mutation, input);
+export function SaveEntity(mutation: domain$0.Mutation, input: $models.EntityInput): $CancellablePromise<domain$0.Entity> {
+    return $Call.ByID(2533316006, mutation, input);
 }
 
 /**
- * SaveIcon stores an icon chosen for a project or a company. It accepts
+ * SaveIcon stores an icon chosen for a project or an entity. It accepts
  * PNG, JPEG or WebP up to 5 MB, checks the dimensions before decoding,
  * crops a centered square and keeps a 128 pixel PNG without metadata.
  * Identical images are stored once.
@@ -229,12 +262,20 @@ export function SaveTag(mutation: domain$0.Mutation, input: $models.TagInput): $
 }
 
 /**
- * SetDefaultCompany makes a company the default for new projects, or
+ * SetDefaultEntity makes an entity the default for new projects, or
  * clears the default with an empty identifier. Existing projects are not
  * reassigned.
  */
-export function SetDefaultCompany(mutation: domain$0.Mutation, companyID: string): $CancellablePromise<void> {
-    return $Call.ByID(3602097880, mutation, companyID);
+export function SetDefaultEntity(mutation: domain$0.Mutation, entityID: string): $CancellablePromise<void> {
+    return $Call.ByID(2922814054, mutation, entityID);
+}
+
+/**
+ * SetProjectEntity moves a project to another entity, or out of any with an
+ * empty identifier, and writes the change to its project files.
+ */
+export function SetProjectEntity(mutation: domain$0.Mutation, projectID: string, entityID: string): $CancellablePromise<$models.PropagationSummary> {
+    return $Call.ByID(4288897222, mutation, projectID, entityID);
 }
 
 /**

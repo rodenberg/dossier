@@ -1,12 +1,16 @@
 import { Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Service as Daybook } from '@backend/features/daybook';
+import type { ProjectMeeting } from '@backend/features/daybook';
 import { Service as Files } from '@backend/features/files';
 import { Service as PDFConversion } from '@backend/features/pdfconversion';
 import type { Pair } from '@backend/features/pdfconversion';
 import type { Crumb } from '@backend/features/navigation';
 import { Actions } from '@core/actions';
+import { CatalogStore } from '@core/catalog-store';
 import { EditStore } from '@core/edit-store';
 import { MenuStore } from '@core/menu-store';
-import { baseName, formatSize, parentPath } from '@core/paths';
+import { onRuntimeEvent } from '@core/runtime/runtime-events';
+import { baseName, formatSize, isWithin, parentPath, samePath } from '@core/paths';
 import { ToastStore } from '@core/toast-store';
 import { UiStore } from '@core/ui-store';
 import { ViewStore } from '@core/view-store';
@@ -15,19 +19,20 @@ import { Autofocus } from '@shared/autofocus';
 import { FileIcon } from '@shared/file-icon';
 import { Icon } from '@shared/icon';
 import { IconButton } from '@shared/icon-button';
+import { ConfluenceNote } from './confluence-note';
 import { MarkdownPage } from './markdown-page';
 import { PdfViewer } from './pdf-viewer';
 
 /**
- * The reader pane: a sticky toolbar with the breadcrumb, Properties and
- * the "…" menu, then the page. A folder shows its landing page; a file shows
+ * The reader pane: a sticky toolbar with the breadcrumb, Ask agent, the
+ * project's meetings, Properties and the "…" menu, then the page. A folder shows its landing page; a file shows
  * the preview its type allows. Nothing is run or embedded as active
  * content. Double-clicking a Markdown, text or source page edits its text
  * in place; the "…" button then becomes Save.
  */
 @Component({
   selector: 'app-reader-pane',
-  imports: [Icon, IconButton, FileIcon, MarkdownPage, PdfViewer, Autofocus],
+  imports: [Icon, IconButton, FileIcon, MarkdownPage, PdfViewer, Autofocus, ConfluenceNote],
   template: `
     <header class="toolbar">
       <nav class="breadcrumb" aria-label="Path">
@@ -44,21 +49,26 @@ import { PdfViewer } from './pdf-viewer';
           <span class="current">{{ workspace.state().name }}</span>
         }
       </nav>
-      @if (project(); as context) {
-        <button
-          type="button"
-          class="button"
-          [attr.title]="
-            context.isRoot
-              ? 'Project properties'
-              : 'Properties of ' +
-                context.project.displayName +
-                ', the project this folder belongs to'
-          "
-          (click)="ui.propertiesProjectId.set(context.project.id)"
-        >
-          <app-icon name="sliders" [size]="14" /> Properties
+      @if (view.target()?.kind === 'folder') {
+        <button type="button" class="button small ask-agent" (click)="askAgent()">
+          <app-icon name="sparkle" [size]="13" /> Ask agent
         </button>
+      }
+      @if (meetings().length) {
+        <app-icon-button
+          icon="meetings"
+          [label]="'Meetings (' + meetings().length + ')'"
+          (pressed)="openMeetings()"
+        />
+      }
+      @if (projectsPage()) {
+        <app-icon-button
+          icon="sliders"
+          label="Filter projects"
+          (pressed)="ui.projectFiltersOpen.set(!ui.projectFiltersOpen())"
+        />
+      } @else if (project() || shownFolder()) {
+        <app-icon-button icon="sliders" [label]="propertiesLabel()" (pressed)="openProperties()" />
       }
       @if (editor.editing()) {
         <button
@@ -111,6 +121,10 @@ import { PdfViewer } from './pdf-viewer';
       </div>
     }
 
+    @if (view.preview()?.kind === 'markdown' && !editor.editing()) {
+      <app-confluence-note [preview]="view.preview()!" />
+    }
+
     <div
       #scroller
       class="content scroll"
@@ -135,6 +149,8 @@ import { PdfViewer } from './pdf-viewer';
           <p class="muted">{{ view.target()?.path }}</p>
           <button type="button" class="button" (click)="view.retry()">Retry</button>
         </div>
+      } @else if (projectsPage()) {
+        <ng-content select="[projectsPage]" />
       } @else if (view.preview(); as preview) {
         @switch (preview.kind) {
           @case ('markdown') {
@@ -296,6 +312,10 @@ import { PdfViewer } from './pdf-viewer';
     </div>
   `,
   styles: `
+    .ask-agent {
+      flex: none;
+      gap: 5px;
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -549,6 +569,7 @@ export class ReaderPane {
   protected readonly workspace = inject(WorkspaceStore);
   protected readonly actions = inject(Actions);
   private readonly menus = inject(MenuStore);
+  private readonly catalog = inject(CatalogStore);
   private readonly toasts = inject(ToastStore);
   private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
   private readonly page = viewChild<MarkdownPage>('page');
@@ -572,6 +593,62 @@ export class ReaderPane {
   });
 
   protected readonly project = computed(() => this.view.preview()?.project ?? null);
+  /** The folder whose page is shown, empty on a file or the dossier root. */
+  protected readonly shownFolder = computed(() => {
+    const target = this.view.target();
+    return target?.kind === 'folder' ? target.path : '';
+  });
+  /** The projects folder has a page of its own: the list of projects. */
+  protected readonly projectsPage = computed(() => {
+    const projects = this.workspace.state().paths.projects;
+    return projects !== '' && samePath(this.shownFolder(), projects);
+  });
+  protected readonly propertiesLabel = computed(() => {
+    const context = this.project();
+    return !context || context.isRoot
+      ? 'Tags & properties'
+      : 'Tags & properties of ' + context.project.displayName + ', which this folder belongs to';
+  });
+
+  protected readonly meetings = signal<ProjectMeeting[]>([]);
+  /**
+   * The project of the page, else of the folder: a project folder without a
+   * note of its own has no page that names it.
+   */
+  private readonly meetingsProject = computed(() => {
+    const context = this.project();
+    if (context) return this.catalog.project(context.project.id) ?? context.project;
+    const folder = this.shownFolder();
+    return folder
+      ? this.catalog.projects().find((found) => found.rootPath && isWithin(folder, found.rootPath))
+      : undefined;
+  });
+  private readonly projectId = computed(() => this.meetingsProject()?.id ?? '');
+  /** Bumped when meetings may have been filed or linked again. */
+  private readonly meetingsChanged = signal(0);
+
+  protected openMeetings(): void {
+    const project = this.meetingsProject();
+    if (project) {
+      this.ui.projectMeetings.set({
+        project: project.displayName,
+        meetings: this.meetings(),
+      });
+    }
+  }
+
+  protected askAgent(): void {
+    this.ui.agentFolder.set(this.shownFolder());
+  }
+
+  protected openProperties(): void {
+    const context = this.project();
+    if (context) {
+      this.ui.propertiesProjectId.set(context.project.id);
+    } else {
+      void this.actions.openProperties(this.shownFolder());
+    }
+  }
   protected readonly isPdf = computed(() => this.view.preview()?.kind === 'pdf');
   /** Viewers that manage their own scrolling fill the pane. */
   protected readonly fills = computed(() => {
@@ -604,6 +681,21 @@ export class ReaderPane {
   });
 
   constructor() {
+    for (const event of ['inbox:changed', 'catalog:changed'] as const) {
+      onRuntimeEvent(event, () => this.meetingsChanged.update((count) => count + 1));
+    }
+    // The meetings of the project shown.
+    effect((cleanup) => {
+      const projectId = this.projectId();
+      this.meetingsChanged();
+      this.meetings.set([]);
+      if (!projectId) return;
+      let current = true;
+      cleanup(() => (current = false));
+      void Daybook.ProjectMeetings(projectId)
+        .then((found) => current && this.meetings.set(found ?? []))
+        .catch(() => undefined);
+    });
     // Restore the scroll offset, or go to the linked heading.
     effect(() => {
       const preview = this.view.preview();

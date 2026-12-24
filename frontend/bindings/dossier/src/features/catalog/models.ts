@@ -14,26 +14,6 @@ export interface Asset {
 }
 
 /**
- * CompanyInput is the detail form of a company.
- */
-export interface CompanyInput {
-    /**
-     * ID is empty for a new company.
-     */
-    "id": string;
-    "name": string;
-
-    /**
-     * OrgKey is the stable slug for links; empty derives it from the name
-     * of a new company and keeps it on an existing one.
-     */
-    "orgKey": string;
-    "color": string;
-    "iconId": string;
-    "isDefault": boolean;
-}
-
-/**
  * Duplicate is a folder whose sidecar carries the identifier of a project
  * enrolled somewhere else: a copied project. It needs an explicit choice.
  */
@@ -42,6 +22,31 @@ export interface Duplicate {
     "projectId": string;
     "projectName": string;
     "originalPath": string;
+}
+
+/**
+ * EntityInput is the detail form of an entity.
+ */
+export interface EntityInput {
+    /**
+     * ID is empty for a new entity.
+     */
+    "id": string;
+    "name": string;
+
+    /**
+     * OrgKey is the stable slug for links; empty derives it from the name
+     * of a new entity and keeps it on an existing one.
+     */
+    "orgKey": string;
+    "color": string;
+    "iconId": string;
+    "isDefault": boolean;
+
+    /**
+     * ParentID is the entity it belongs to, empty at the top.
+     */
+    "parentId": string;
 }
 
 /**
@@ -75,6 +80,22 @@ export interface FolderConflict {
 }
 
 /**
+ * FolderProperties tells what editing the properties of a folder starts from.
+ */
+export interface FolderProperties {
+    /**
+     * ProjectID is the project the folder belongs to, empty when it has no
+     * properties yet.
+     */
+    "projectId": string;
+
+    /**
+     * Folders is how many folders would get a "_.md", this one included.
+     */
+    "folders": number;
+}
+
+/**
  * HomepagePreview compares saved project properties with one landing page.
  */
 export interface HomepagePreview {
@@ -82,6 +103,28 @@ export interface HomepagePreview {
     "changes": FieldChange[] | null;
     "token": string;
     "revision": number;
+}
+
+/**
+ * Linked is a record tied to a project.
+ */
+export interface Linked {
+    /**
+     * Kind is meeting, activity or note.
+     */
+    "kind": string;
+    "title": string;
+
+    /**
+     * When is a time, empty for notes.
+     */
+    "when": string;
+
+    /**
+     * Path opens a note or journal file, URL a web address.
+     */
+    "path": string;
+    "url": string;
 }
 
 /**
@@ -119,14 +162,14 @@ export interface ProjectInput {
     "name": string;
 
     /**
-     * CompanyID is empty for an unassigned project.
+     * EntityID is empty for an unassigned project.
      */
-    "companyId": string;
+    "entityId": string;
 
     /**
-     * NewCompany is a company drafted inline, created only on submit.
+     * NewEntity is an entity drafted inline, created only on submit.
      */
-    "newCompany": CompanyInput | null;
+    "newEntity": EntityInput | null;
     "personal": boolean;
 
     /**
@@ -135,7 +178,7 @@ export interface ProjectInput {
     "tags": string[] | null;
 
     /**
-     * Color is the explicit override, empty to inherit the company colour.
+     * Color is the explicit override, empty to inherit the entity colour.
      */
     "color": string;
     "iconId": string;
@@ -143,6 +186,11 @@ export interface ProjectInput {
     "priority": string;
     "ticket": string;
     "repo": string;
+
+    /**
+     * Confluence is the key of the project's Confluence space.
+     */
+    "confluence": string;
     "aliases": string[] | null;
     "custom": { [_ in string]?: any } | null;
 }

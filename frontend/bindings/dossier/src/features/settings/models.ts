@@ -39,7 +39,6 @@ export interface Files {
     "patterns": string;
     "pdfMarkdown": boolean;
     "autoFile": boolean;
-    "showInbox": boolean;
 }
 
 /**

@@ -58,7 +58,7 @@ type Suggestion struct {
 	Color       string `json:"color"`
 	Initial     string `json:"initial"`
 	IconAddress string `json:"iconAddress"`
-	Company     string `json:"company"`
+	Entity      string `json:"entity"`
 	Personal    bool   `json:"personal"`
 }
 
@@ -260,7 +260,7 @@ func clues(found hints) []Clue {
 	add("Project path", found.projectPaths...)
 	add("Project", found.projectNames...)
 	add("Project tag", found.projectTags...)
-	add("Company", found.orgs...)
+	add("Entity", found.orgs...)
 	if found.personal != nil {
 		value := "No"
 		if *found.personal {
@@ -329,8 +329,8 @@ func suggest(current *session.Session, projects []domain.Project, outcome decisi
 		project := candidate.project
 		suggestion := Suggestion{FolderPath: project.RootPath, ProjectName: project.DisplayName, Color: project.Color,
 			Initial: project.Initial, IconAddress: project.IconAddress, Personal: project.Personal}
-		if project.Company != nil {
-			suggestion.Company = project.Company.Name
+		if project.Entity != nil {
+			suggestion.Entity = project.Entity.Name
 		}
 		// A meeting goes to the meetings folder of the project when it
 		// has one.
@@ -544,6 +544,8 @@ func (service *Service) fileOne(current *session.Session, request FilingRequest)
 	projects, _ := service.projects.ProjectsOf(current)
 	outcome.Message = "Moved " + name + " to " + placeOf(current, projects, folder)
 	journal.New(current.Local, current.Files.PreimagesDirectory()).Note("intake", outcome.Message)
+	service.recordFiled(current, item, destination, digest, information.Size(), outcome.Message)
+	service.linkRuns(current)
 	return outcome
 }
 
@@ -614,6 +616,7 @@ func (service *Service) UndoFiling(mutation domain.Mutation, operationID string)
 	}
 	_ = operations.SetState(operationID, journal.StateUndone)
 	returned := pathkeys.Join(unknown, name)
+	service.recordUndone(current, payload.Destination, returned)
 	service.addReviewRow(current, returned, payload.OriginalName, payload.Digest, "manual", ReasonManual, "Returned by Undo. Choose a destination.")
 	if service.index != nil {
 		service.index.Changed(current, []string{payload.Destination})

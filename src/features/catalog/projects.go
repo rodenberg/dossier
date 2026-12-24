@@ -28,33 +28,35 @@ const operationCreateProject = "createProject"
 type ProjectInput struct {
 	// Name is the display name; a new project also uses it as its folder.
 	Name string `json:"name"`
-	// CompanyID is empty for an unassigned project.
-	CompanyID string `json:"companyId"`
-	// NewCompany is a company drafted inline, created only on submit.
-	NewCompany *CompanyInput `json:"newCompany"`
-	Personal   bool          `json:"personal"`
+	// EntityID is empty for an unassigned project.
+	EntityID string `json:"entityId"`
+	// NewEntity is an entity drafted inline, created only on submit.
+	NewEntity *EntityInput `json:"newEntity"`
+	Personal  bool         `json:"personal"`
 	// Tags are labels; ones the list does not know are created on submit.
 	Tags []string `json:"tags"`
-	// Color is the explicit override, empty to inherit the company colour.
-	Color    string         `json:"color"`
-	IconID   string         `json:"iconId"`
-	Status   string         `json:"status"`
-	Priority string         `json:"priority"`
-	Ticket   string         `json:"ticket"`
-	Repo     string         `json:"repo"`
-	Aliases  []string       `json:"aliases"`
-	Custom   map[string]any `json:"custom"`
+	// Color is the explicit override, empty to inherit the entity colour.
+	Color    string `json:"color"`
+	IconID   string `json:"iconId"`
+	Status   string `json:"status"`
+	Priority string `json:"priority"`
+	Ticket   string `json:"ticket"`
+	Repo     string `json:"repo"`
+	// Confluence is the key of the project's Confluence space.
+	Confluence string         `json:"confluence"`
+	Aliases    []string       `json:"aliases"`
+	Custom     map[string]any `json:"custom"`
 }
 
 const projectColumns = `p.id, p.display_name, COALESCE(f.path, ''), p.personal, p.status, COALESCE(p.priority, ''),
-	COALESCE(p.color, ''), COALESCE(p.icon_id, ''), COALESCE(p.ticket, ''), COALESCE(p.repo, ''), p.custom_json, p.revision,
+	COALESCE(p.color, ''), COALESCE(p.icon_id, ''), COALESCE(p.ticket, ''), COALESCE(p.repo, ''), COALESCE(p.confluence_space, ''), p.custom_json, p.revision,
 	p.state = 'detached' OR f.id IS NULL,
 	COALESCE(c.id, ''), COALESCE(c.org_key, ''), COALESCE(c.name, ''), COALESCE(c.color, ''), COALESCE(c.icon_id, ''),
 	COALESCE(c.is_default, 0), c.archived_at IS NOT NULL`
 
-const projectTables = `projects p LEFT JOIN folders f ON f.id = p.root_folder_id LEFT JOIN companies c ON c.id = p.company_id`
+const projectTables = `projects p LEFT JOIN folders f ON f.id = p.root_folder_id LEFT JOIN entities c ON c.id = p.entity_id`
 
-// loadProjects reads projects with their company, tags and aliases.
+// loadProjects reads projects with their entity, tags and aliases.
 func loadProjects(executor catalogrows.Executor, condition string, arguments ...any) ([]domain.Project, error) {
 	query := `SELECT ` + projectColumns + ` FROM ` + projectTables
 	if condition != "" {
@@ -67,23 +69,23 @@ func loadProjects(executor catalogrows.Executor, condition string, arguments ...
 	projects := []domain.Project{}
 	for rows.Next() {
 		var project domain.Project
-		var company domain.Company
+		var entity domain.Entity
 		var custom string
 		if err := rows.Scan(&project.ID, &project.DisplayName, &project.RootPath, &project.Personal, &project.Status,
-			&project.Priority, &project.ExplicitColor, &project.IconID, &project.Ticket, &project.Repo, &custom,
-			&project.Revision, &project.Detached, &company.ID, &company.OrgKey, &company.Name, &company.Color,
-			&company.IconID, &company.IsDefault, &company.Archived); err != nil {
+			&project.Priority, &project.ExplicitColor, &project.IconID, &project.Ticket, &project.Repo, &project.Confluence, &custom,
+			&project.Revision, &project.Detached, &entity.ID, &entity.OrgKey, &entity.Name, &entity.Color,
+			&entity.IconID, &entity.IsDefault, &entity.Archived); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		project.Custom = map[string]any{}
 		_ = json.Unmarshal([]byte(custom), &project.Custom)
 		project.Color = domain.DefaultProjectColor
-		if company.ID != "" {
-			company.IconAddress = assetAddress(company.IconID)
-			owner := company
-			project.Company = &owner
-			project.Color = company.Color
+		if entity.ID != "" {
+			entity.IconAddress = assetAddress(entity.IconID)
+			owner := entity
+			project.Entity = &owner
+			project.Color = entity.Color
 		}
 		if project.ExplicitColor != "" {
 			project.Color = project.ExplicitColor
@@ -347,7 +349,9 @@ func (service *Service) CreateProject(mutation domain.Mutation, input ProjectInp
 		return ProjectCreated{}, err
 	}
 	return session.Once(current, mutation.IdempotencyKey, func() (ProjectCreated, error) {
-		return service.createProject(current, input)
+		created, err := service.createProject(current, input)
+		relink(current)
+		return created, err
 	})
 }
 
@@ -425,7 +429,7 @@ func (service *Service) createProject(current *session.Session, input ProjectInp
 }
 
 // propertiesFromInput turns the form into sidecar properties. The inline
-// company draft is validated here and created by enroll.
+// entity draft is validated here and created by enroll.
 func (service *Service) propertiesFromInput(executor catalogrows.Executor, input ProjectInput, base sidecar.Properties) (sidecar.Properties, error) {
 	properties := base
 	properties.Project = strings.TrimSpace(input.Name)
@@ -434,20 +438,21 @@ func (service *Service) propertiesFromInput(executor catalogrows.Executor, input
 	properties.Tags, properties.Aliases = input.Tags, input.Aliases
 	properties.Color, properties.Icon = input.Color, input.IconID
 	properties.Ticket, properties.Repo = input.Ticket, input.Repo
+	properties.Confluence = input.Confluence
 	properties.Custom = input.Custom
 	properties.OrgKey = ""
 	switch {
-	case input.NewCompany != nil && strings.TrimSpace(input.NewCompany.Name) != "":
-		properties.OrgKey = sidecar.OrgKey(input.NewCompany.OrgKey)
+	case input.NewEntity != nil && strings.TrimSpace(input.NewEntity.Name) != "":
+		properties.OrgKey = sidecar.OrgKey(input.NewEntity.OrgKey)
 		if properties.OrgKey == "" {
-			properties.OrgKey = sidecar.OrgKey(input.NewCompany.Name)
+			properties.OrgKey = sidecar.OrgKey(input.NewEntity.Name)
 		}
 		if properties.OrgKey == "" {
-			return properties, failures.New(failures.KindInvalidInput, "The company name needs at least one letter or digit.")
+			return properties, failures.New(failures.KindInvalidInput, "The entity name needs at least one letter or digit.")
 		}
-	case input.CompanyID != "":
-		if err := executor.QueryRow(`SELECT org_key FROM companies WHERE id = ?`, input.CompanyID).Scan(&properties.OrgKey); err != nil {
-			return properties, notFound(err, "The chosen company no longer exists.")
+	case input.EntityID != "":
+		if err := executor.QueryRow(`SELECT org_key FROM entities WHERE id = ?`, input.EntityID).Scan(&properties.OrgKey); err != nil {
+			return properties, notFound(err, "The chosen entity no longer exists.")
 		}
 	}
 	normalized := properties.Normalize()
@@ -466,12 +471,12 @@ func (service *Service) enroll(current *session.Session, relativePath string, pr
 		return err
 	}
 	defer transaction.Rollback()
-	if input.NewCompany != nil && strings.TrimSpace(input.NewCompany.Name) != "" {
-		draft := *input.NewCompany
+	if input.NewEntity != nil && strings.TrimSpace(input.NewEntity.Name) != "" {
+		draft := *input.NewEntity
 		draft.ID = ""
 		var existing string
-		if err := transaction.QueryRow(`SELECT id FROM companies WHERE org_key = ?`, properties.OrgKey).Scan(&existing); err != nil {
-			if _, _, err := saveCompany(transaction, domain.Mutation{}, draft); err != nil {
+		if err := transaction.QueryRow(`SELECT id FROM entities WHERE org_key = ?`, properties.OrgKey).Scan(&existing); err != nil {
+			if _, _, err := saveEntity(transaction, domain.Mutation{}, draft); err != nil {
 				return err
 			}
 		}
@@ -495,7 +500,7 @@ func applyToCatalog(executor catalogrows.Executor, current *session.Session, roo
 	if err != nil {
 		return err
 	}
-	companyID, err := ensureCompany(executor, properties.OrgKey, "")
+	entityID, err := ensureEntity(executor, properties.OrgKey, "")
 	if err != nil {
 		return err
 	}
@@ -509,17 +514,18 @@ func applyToCatalog(executor catalogrows.Executor, current *session.Session, roo
 		folderID, properties.ProjectID); err != nil {
 		return err
 	}
-	if _, err := executor.Exec(`INSERT INTO projects (id, root_folder_id, display_name, company_id, personal, status, priority, color,
-			icon_id, ticket, repo, custom_json, source_hash, snapshot, state)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'enrolled')
+	if _, err := executor.Exec(`INSERT INTO projects (id, root_folder_id, display_name, entity_id, personal, status, priority, color,
+			icon_id, ticket, repo, confluence_space, custom_json, source_hash, snapshot, state)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'enrolled')
 		ON CONFLICT (id) DO UPDATE SET root_folder_id = excluded.root_folder_id, display_name = excluded.display_name,
-			company_id = excluded.company_id, personal = excluded.personal, status = excluded.status, priority = excluded.priority,
+			entity_id = excluded.entity_id, personal = excluded.personal, status = excluded.status, priority = excluded.priority,
 			color = excluded.color, icon_id = excluded.icon_id, ticket = excluded.ticket, repo = excluded.repo,
+			confluence_space = excluded.confluence_space,
 			custom_json = excluded.custom_json, source_hash = excluded.source_hash, snapshot = excluded.snapshot,
 			state = 'enrolled', revision = projects.revision + 1`,
-		properties.ProjectID, folderID, properties.Project, nullable(companyID), properties.Personal, properties.Status,
+		properties.ProjectID, folderID, properties.Project, nullable(entityID), properties.Personal, properties.Status,
 		nullable(properties.Priority), nullable(properties.Color), nullable(existingAsset(executor, properties.Icon)),
-		nullable(properties.Ticket), nullable(properties.Repo), string(custom), hash, string(content)); err != nil {
+		nullable(properties.Ticket), nullable(properties.Repo), nullable(properties.Confluence), string(custom), hash, string(content)); err != nil {
 		return err
 	}
 	if err := replaceRelations(executor, properties); err != nil {
@@ -584,10 +590,10 @@ func propertiesOf(project domain.Project) sidecar.Properties {
 	properties := sidecar.Properties{
 		Schema: sidecar.SchemaVersion, ProjectID: project.ID, Project: project.DisplayName, Personal: project.Personal,
 		Status: project.Status, Priority: project.Priority, Color: project.ExplicitColor, Icon: project.IconID,
-		Ticket: project.Ticket, Repo: project.Repo, Aliases: project.Aliases, Custom: project.Custom,
+		Ticket: project.Ticket, Repo: project.Repo, Confluence: project.Confluence, Aliases: project.Aliases, Custom: project.Custom,
 	}
-	if project.Company != nil {
-		properties.OrgKey = project.Company.OrgKey
+	if project.Entity != nil {
+		properties.OrgKey = project.Entity.OrgKey
 	}
 	for _, tag := range project.Tags {
 		properties.Tags = append(properties.Tags, tag.Key)

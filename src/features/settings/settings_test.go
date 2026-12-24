@@ -82,7 +82,7 @@ func TestAutomationSwitchesPersistAndPreviewBacklog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reading the settings: %v", err)
 	}
-	wanted := Files{Patterns: strings.Join(visibility.DefaultPatterns(), "\n"), PDFMarkdown: true, AutoFile: true, ShowInbox: false}
+	wanted := Files{Patterns: strings.Join(visibility.DefaultPatterns(), "\n"), PDFMarkdown: true, AutoFile: true}
 	if files != wanted {
 		t.Errorf("the defaults are %+v, want %+v", files, wanted)
 	}
@@ -154,13 +154,12 @@ func TestAutomationSwitchesPersistAndPreviewBacklog(t *testing.T) {
 	t.Run("the section shows the other settings of the dossier", func(t *testing.T) {
 		custom := newFixture(t,
 			sessiontest.WithSetting(session.SettingIgnorePatterns, []string{"drafts", "*.bak"}),
-			sessiontest.WithSetting(session.SettingShowInbox, true),
 			sessiontest.WithSetting(session.SettingAutoFile, false))
 		files, err := custom.service.Files()
 		if err != nil {
 			t.Fatalf("reading the settings: %v", err)
 		}
-		if files != (Files{Patterns: "drafts\n*.bak", PDFMarkdown: true, AutoFile: false, ShowInbox: true}) {
+		if files != (Files{Patterns: "drafts\n*.bak", PDFMarkdown: true, AutoFile: false}) {
 			t.Errorf("the settings are %+v", files)
 		}
 	})
@@ -379,7 +378,7 @@ func TestLayoutIsScopedToWorkspace(t *testing.T) {
 	if layout := dossier.service.Layout(); !reflect.DeepEqual(layout, defaults) {
 		t.Errorf("the layout of the first dossier shows in the second: %+v", layout)
 	}
-	second := Layout{SidebarWidth: 260, Expanded: []string{"reference"}, LastSelection: "reference/Guide.md", SettingsSection: "companies"}
+	second := Layout{SidebarWidth: 260, Expanded: []string{"reference"}, LastSelection: "reference/Guide.md", SettingsSection: "entities"}
 	if err := dossier.service.SaveLayout(second); err != nil {
 		t.Fatalf("saving the layout of the second dossier: %v", err)
 	}

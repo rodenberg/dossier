@@ -42,3 +42,11 @@ export function formatSize(bytes: number): string {
     ? `${value} ${units[unit]}`
     : `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
 }
+
+/**
+ * Whether two paths name the same folder. The disk ignores case, so a setting
+ * may say "Projects" where the folder is "projects".
+ */
+export function samePath(first: string, second: string): boolean {
+  return first.normalize().toLowerCase() === second.normalize().toLowerCase();
+}

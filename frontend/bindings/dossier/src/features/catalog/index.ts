@@ -8,11 +8,13 @@ export {
 
 export type {
     Asset,
-    CompanyInput,
     Duplicate,
+    EntityInput,
     FieldChange,
     FolderConflict,
+    FolderProperties,
     HomepagePreview,
+    Linked,
     NameCheck,
     ProjectCreated,
     ProjectInput,

@@ -116,13 +116,13 @@ func TestParseReadsValues(t *testing.T) {
 	}
 	expectedValues := map[string]any{
 		"notebook_schema": 1,
-		"project_id":     "63ed93bc-1fa8-4f8c-89ef-042ed90d2a55",
-		"org":            "[[ppfa]]",
-		"personal":       false,
-		"status":         "active",
-		"tags":           []any{"finance", "reporting"},
-		"color":          "#087565",
-		"custom":         map[string]any{"fiscal_year": 2027},
+		"project_id":      "63ed93bc-1fa8-4f8c-89ef-042ed90d2a55",
+		"org":             "[[ppfa]]",
+		"personal":        false,
+		"status":          "active",
+		"tags":            []any{"finance", "reporting"},
+		"color":           "#087565",
+		"custom":          map[string]any{"fiscal_year": 2027},
 	}
 	for key, expected := range expectedValues {
 		actual, found := document.Value(key)

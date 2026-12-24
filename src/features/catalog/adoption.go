@@ -16,7 +16,7 @@ import (
 	"dossier/src/shared/visibility"
 )
 
-// OrgImport is an org note setup imports as a company.
+// OrgImport is an org note setup imports as an entity.
 type OrgImport struct {
 	Key  string
 	Name string
@@ -38,13 +38,13 @@ var ticketPrefix = regexp.MustCompile(`^\[([A-Za-z][A-Za-z0-9]*-\d+)\]`)
 var homepageNames = []string{"_index.md", "index.md"}
 
 // Adopt enrolls the project folders selected in the setup review and
-// imports the reviewed org notes as companies. A folder with a managed
+// imports the reviewed org notes as entities. A folder with a managed
 // sidecar keeps its identifier. One without gets a sidecar built from
 // confirmed values, then valid legacy fields of its homepage, then
 // defaults; the homepage itself is not modified. An existing unmanaged
 // "_.md" is merged: its own keys and body are preserved. Invalid YAML, a
 // duplicate key or an unsupported schema stops the adoption of that branch.
-// The company is never inferred from a ticket prefix and the new-project
+// The entity is never inferred from a ticket prefix and the new-project
 // default is never applied to existing work.
 //
 //wails:ignore
@@ -54,7 +54,7 @@ func (service *Service) Adopt(current *session.Session, projects []string, orgs 
 		return result
 	}
 	for _, org := range orgs {
-		if _, err := ensureCompany(current.Catalog, sidecar.OrgKey(org.Key), org.Name); err != nil {
+		if _, err := ensureEntity(current.Catalog, sidecar.OrgKey(org.Key), org.Name); err != nil {
 			slog.Warn("importing an org note", "error", err.Error())
 		}
 	}
@@ -77,7 +77,7 @@ func (service *Service) Adopt(current *session.Session, projects []string, orgs 
 		service.publisher.Publish(domain.EventTreeChanged, domain.TreeChangedEvent{All: true})
 	}
 	if len(orgs) > 0 {
-		service.changed("companies")
+		service.changed("entities")
 	}
 	return result
 }

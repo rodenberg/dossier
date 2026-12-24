@@ -3,8 +3,9 @@
 
 export type {
     CatalogChangedEvent,
-    Company,
+    Entity,
     FilesDroppedEvent,
+    InboxChangedEvent,
     MoveImpact,
     Mutation,
     NavigateEvent,
@@ -16,6 +17,8 @@ export type {
     ScanProgressEvent,
     SettingsChangedEvent,
     Tag,
+    Todo,
+    TodosChangedEvent,
     TreeChangedEvent,
     WorkspaceChangedEvent
 } from "./models.js";

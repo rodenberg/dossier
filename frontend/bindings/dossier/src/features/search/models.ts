@@ -28,7 +28,7 @@ export interface FacetOption {
  */
 export interface Facets {
     "projects": FacetOption[] | null;
-    "companies": FacetOption[] | null;
+    "entities": FacetOption[] | null;
     "tags": FacetOption[] | null;
     "types": FacetOption[] | null;
 }
@@ -39,7 +39,7 @@ export interface Facets {
  */
 export interface Filters {
     "projects": string[] | null;
-    "companies": string[] | null;
+    "entities": string[] | null;
     "tags": string[] | null;
 
     /**

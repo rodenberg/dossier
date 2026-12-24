@@ -4,6 +4,8 @@ import { Service as Intake } from '@backend/features/intake';
 import { Service as Settings } from '@backend/features/settings';
 import { Actions } from '@core/actions';
 import { CatalogStore } from '@core/catalog-store';
+import { InboxStore } from '@core/inbox-store';
+import { TodoStore } from '@core/todo-store';
 import { IndexStore } from '@core/index-store';
 import { ReviewStore } from '@core/review-store';
 import { onRuntimeEvent } from '@core/runtime/runtime-events';
@@ -14,11 +16,18 @@ import { TreeStore } from '@core/tree-store';
 import { UiStore } from '@core/ui-store';
 import { ViewStore } from '@core/view-store';
 import { WorkspaceStore } from '@core/workspace-store';
+import { AgentDialog } from '@features/ask/agent-dialog';
 import { ImportDialog } from '@features/files/import-dialog';
+import { InboxPage } from '@features/inbox/inbox-page';
+import { JournalPage } from '@features/journal/journal-page';
+import { MeetingsDialog } from '@features/journal/meetings-dialog';
+import { TodoPage } from '@features/journal/todo-page';
 import { MoveDialog } from '@features/files/move-dialog';
 import { NewNoteDialog } from '@features/files/new-note-dialog';
 import { PathPicker } from '@features/files/path-picker';
 import { RegenerateDialog } from '@features/files/regenerate-dialog';
+import { AddPropertiesSheet } from '../project/add-properties-sheet';
+import { ProjectOverview } from '@features/project/project-overview';
 import { PropertiesSheet } from '@features/project/properties-sheet';
 import { ReaderPane } from '@features/reader/reader-pane';
 import { ReviewWorkspace } from '@features/review/review-workspace';
@@ -52,10 +61,12 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
 @Component({
   selector: 'app-workspace-shell',
   imports: [
+    MeetingsDialog,
     Icon,
     IconButton,
     Sidebar,
     ReaderPane,
+    ProjectOverview,
     Welcome,
     ScanDetails,
     ResizeHandle,
@@ -67,8 +78,13 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
     ImportDialog,
     PathPicker,
     RegenerateDialog,
+    AddPropertiesSheet,
     PropertiesSheet,
     ReviewWorkspace,
+    InboxPage,
+    JournalPage,
+    TodoPage,
+    AgentDialog,
     SearchPanel,
     SettingsPage,
   ],
@@ -144,10 +160,18 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
           </aside>
         }
         <section class="reader">
-          @if (view.target()?.kind === 'review') {
+          @if (view.target()?.kind === 'inbox') {
+            <app-inbox-page />
+          } @else if (view.target()?.kind === 'journal') {
+            <app-journal-page />
+          } @else if (view.target()?.kind === 'todo') {
+            <app-todo-page />
+          } @else if (view.target()?.kind === 'review') {
             <app-review-workspace />
           } @else {
-            <app-reader-pane />
+            <app-reader-pane>
+              <app-project-overview projectsPage />
+            </app-reader-pane>
           }
         </section>
       </main>
@@ -158,6 +182,9 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
     }
     @if (ui.searchOpen()) {
       <app-search-panel />
+    }
+    @if (ui.agentFolder() !== undefined) {
+      <app-agent-dialog />
     }
     @if (ui.newNoteFolder() !== undefined) {
       <app-new-note-dialog />
@@ -171,8 +198,14 @@ const TREE_DRAG_TYPE = 'application/x-dossier-path';
     @if (ui.ambiguousLink()) {
       <app-path-picker />
     }
+    @if (ui.projectMeetings()) {
+      <app-meetings-dialog />
+    }
     @if (ui.regeneratePath()) {
       <app-regenerate-dialog />
+    }
+    @if (ui.newProperties()) {
+      <app-add-properties-sheet />
     }
     @if (ui.propertiesProjectId()) {
       <app-properties-sheet />
@@ -309,6 +342,8 @@ export class WorkspaceShell {
   protected readonly ui = inject(UiStore);
   private readonly catalog = inject(CatalogStore);
   private readonly review = inject(ReviewStore);
+  private readonly inbox = inject(InboxStore);
+  private readonly todos = inject(TodoStore);
   private readonly index = inject(IndexStore);
   private readonly theme = inject(ThemeStore);
   private readonly toasts = inject(ToastStore);
@@ -379,13 +414,16 @@ export class WorkspaceShell {
   private async onDossierChanged(sequence: number, open: boolean): Promise<void> {
     this.ui.closeAll();
     this.view.reset();
+    this.toasts.toasts.set([]);
+    void this.catalog.reload();
+    void this.review.reload();
+    void this.inbox.reload();
+    void this.todos.reload();
+    void this.index.reload();
     await this.tree.start();
     if (!open || this.workspace.sequence() !== sequence) {
       return;
     }
-    void this.catalog.reload();
-    void this.review.reload();
-    void this.index.reload();
     const layout = await Settings.Layout();
     if (this.workspace.sequence() !== sequence) {
       return;

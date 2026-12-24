@@ -10,15 +10,21 @@ import { WorkspaceStore } from './workspace-store';
 
 /** What the reader pane shows. */
 export interface Target {
-  kind: 'folder' | 'file' | 'review';
+  kind: 'folder' | 'file' | 'review' | 'inbox' | 'journal' | 'todo';
   path: string;
   /** A heading to scroll to once the page shows. */
   anchor?: string;
 }
 
+/** A screen of its own, not a page of the folder tree. */
+export function isScreen(target: Target): boolean {
+  return ['review', 'inbox', 'journal', 'todo'].includes(target.kind);
+}
+
 interface HistoryEntry {
   target: Target;
   scroll: number;
+  expanded: string[];
 }
 
 /**
@@ -62,7 +68,7 @@ export class ViewStore {
   /** The folder new notes and folders go to: the selection, or its parent. */
   readonly currentFolder = computed(() => {
     const target = this.target();
-    if (!target || target.kind === 'review') {
+    if (!target || isScreen(target)) {
       return '';
     }
     return target.kind === 'folder' ? target.path : parentPath(target.path);
@@ -73,7 +79,7 @@ export class ViewStore {
       'tree:changed',
       (event) => this.onDiskChange(event.files ?? [], event.folders ?? [], event.all),
     );
-    // Chips and tiles follow a change of companies, tags or projects.
+    // Chips and tiles follow a change of entities, tags or projects.
     onRuntimeEvent('catalog:changed', () => {
       if (this.preview()?.project) {
         void this.reloadInPlace(true);
@@ -84,6 +90,9 @@ export class ViewStore {
   /** Clears everything of the previous dossier from memory. */
   reset(): void {
     this.history = [];
+    this.currentScroll = 0;
+    this.restoreScroll.set(0);
+    this.loading.set(false);
     this.index = -1;
     this.position.set(0);
     this.historyLength.set(0);
@@ -106,6 +115,19 @@ export class ViewStore {
     await this.show({ kind: 'file', path, anchor }, record);
   }
 
+  openInbox(record = true): void {
+    void this.show({ kind: 'inbox', path: '' }, record);
+  }
+
+  /** The journal of a date as yyyy-mm-dd; today without one. */
+  openJournal(date = '', record = true): void {
+    void this.show({ kind: 'journal', path: date }, record);
+  }
+
+  openTodo(record = true): void {
+    void this.show({ kind: 'todo', path: '' }, record);
+  }
+
   openReview(record = true): void {
     void this.show({ kind: 'review', path: '' }, record);
   }
@@ -125,7 +147,7 @@ export class ViewStore {
   /** Shows the previous page, as "Return to last note" does. */
   async returnToLastNote(): Promise<void> {
     for (let position = this.index - 1; position >= 0; position--) {
-      if (this.history[position].target.kind !== 'review') {
+      if (!isScreen(this.history[position].target)) {
         await this.travel(position);
         return;
       }
@@ -150,30 +172,39 @@ export class ViewStore {
   }
 
   private async travel(position: number): Promise<void> {
-    if (!(await this.mayLeave(this.history[position].target))) {
+    const destination = this.history[position];
+    if (
+      !destination ||
+      !(await this.mayLeave(destination.target)) ||
+      destination !== this.history[position]
+    ) {
       return;
     }
     if (this.index >= 0) {
       this.history[this.index].scroll = this.currentScroll;
+      this.history[this.index].expanded = [...this.tree.expanded()];
     }
     this.index = position;
     this.position.set(position);
     const entry = this.history[position];
+    this.tree.restoreExpansion(entry.expanded);
     await this.show(entry.target, false, entry.scroll, true);
   }
 
   private async show(target: Target, record: boolean, scroll = 0, guarded = false): Promise<void> {
-    if (!guarded && !(await this.mayLeave(target))) {
+    const sequence = this.workspace.sequence();
+    if (!guarded && (!(await this.mayLeave(target)) || this.workspace.sequence() !== sequence)) {
       return;
     }
     if (record) {
       if (this.index >= 0) {
         this.history[this.index].scroll = this.currentScroll;
+        this.history[this.index].expanded = [...this.tree.expanded()];
       }
       const current = this.history[this.index]?.target;
       if (!current || current.kind !== target.kind || current.path !== target.path) {
         this.history = this.history.slice(0, this.index + 1);
-        this.history.push({ target, scroll: 0 });
+        this.history.push({ target, scroll: 0, expanded: [...this.tree.expanded()] });
         this.index = this.history.length - 1;
         this.position.set(this.index);
         this.historyLength.set(this.history.length);
@@ -184,7 +215,7 @@ export class ViewStore {
     this.failure.set('');
     this.restoreScroll.set(scroll);
     this.ui.sidebarOverlayOpen.set(false);
-    if (target.kind === 'review') {
+    if (isScreen(target)) {
       this.preview.set(undefined);
       this.landing.set(undefined);
       return;
@@ -193,7 +224,10 @@ export class ViewStore {
     try {
       if (target.kind === 'folder') {
         this.tree.select(target.path, true);
-        void this.tree.reveal(target.path).then(() => this.tree.expand(target.path));
+        if (!guarded)
+          void this.tree.reveal(target.path).then(() => {
+            if (request === this.request) this.tree.expand(target.path).catch(() => undefined);
+          });
         const landing = await Navigation.ResolveLanding(target.path);
         if (request !== this.request) {
           return;
@@ -210,7 +244,7 @@ export class ViewStore {
         }
       } else {
         this.tree.select(target.path, false);
-        void this.tree.reveal(target.path);
+        if (!guarded) void this.tree.reveal(target.path);
         const preview = await Navigation.ReadPreview(target.path);
         if (request !== this.request) {
           return;
@@ -234,7 +268,7 @@ export class ViewStore {
   /** Reloads the page shown when its file or its folder changed on disk. */
   private onDiskChange(files: string[], folders: string[], all: boolean): void {
     const target = this.target();
-    if (!target || target.kind === 'review' || !this.workspace.open()) {
+    if (!target || isScreen(target) || !this.workspace.open()) {
       return;
     }
     const shown = this.preview()?.path ?? '';
@@ -256,7 +290,7 @@ export class ViewStore {
    */
   async reloadInPlace(force = false): Promise<void> {
     const target = this.target();
-    if (!target || target.kind === 'review') {
+    if (!target || isScreen(target)) {
       return;
     }
     const request = ++this.request;

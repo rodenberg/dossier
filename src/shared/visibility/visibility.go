@@ -38,9 +38,37 @@ const TransactionPrefix = ".dossier-"
 
 // reservedDatabases are always treated as databases, whatever name the
 // dossier chose for its own.
-var reservedDatabases = []string{"index.db", "content.db", "dossier.db"}
+var reservedDatabases = []string{"index.db", "content.db", "dossier.db", "dossier-index.db", "index-previous.db"}
 
 var databaseCompanionSuffixes = []string{"-journal", "-wal", "-shm"}
+
+// CaptureFolder holds the capture inbox and the journal. It is never shown
+// or indexed.
+const CaptureFolder = "∞"
+
+// SandboxFolder holds the files made while working on requests. It is shown,
+// and never indexed or searched.
+const SandboxFolder = "sandbox"
+
+// InSandbox reports whether a path is the sandbox folder or sits inside it.
+func (rules *Rules) InSandbox(relativePath string) bool {
+	first, _, _ := strings.Cut(pathkeys.Normalize(relativePath), "/")
+	return strings.EqualFold(first, SandboxFolder)
+}
+
+// InstructionsFile is the file of instructions for agents at the root. It is
+// edited in Settings and appears nowhere else.
+const InstructionsFile = "agents.md"
+
+// Instructions reports whether a path is that file.
+func (rules *Rules) Instructions(relativePath string) bool {
+	return strings.EqualFold(pathkeys.Normalize(relativePath), InstructionsFile)
+}
+
+// Indexed reports whether a path belongs in the index, search and recents.
+func (rules *Rules) Indexed(relativePath string, isDirectory bool) bool {
+	return rules.Eligible(relativePath, isDirectory) && !rules.InSandbox(relativePath) && !rules.Instructions(relativePath)
+}
 
 const conflictedCopyMarker = "conflicted copy"
 
@@ -52,8 +80,6 @@ type Configuration struct {
 	DatabaseName string
 	// InboxPath is the relative intake folder, empty when there is none.
 	InboxPath string
-	// ShowInbox lists the eligible inbox files in the tree.
-	ShowInbox bool
 	// CaseSensitive follows the case rules of the dossier volume.
 	CaseSensitive bool
 }
@@ -168,17 +194,10 @@ func (rules *Rules) Eligible(relativePath string, isDirectory bool) bool {
 	return rules.Classify(relativePath, isDirectory) == ClassVisible
 }
 
-// Listed reports whether a path appears in the tree: ordinary content, and
-// the inbox when the dossier shows it.
+// Listed reports whether a path appears in the tree. The inbox never does:
+// it has its own screen.
 func (rules *Rules) Listed(relativePath string, isDirectory bool) bool {
-	switch rules.Classify(relativePath, isDirectory) {
-	case ClassVisible:
-		return true
-	case ClassInbox:
-		return rules.configuration.ShowInbox
-	default:
-		return false
-	}
+	return rules.Classify(relativePath, isDirectory) == ClassVisible
 }
 
 // Intake reports whether a path inside the inbox may be handled by intake:
@@ -203,7 +222,7 @@ func (rules *Rules) InInbox(relativePath string) bool {
 // internalName reports whether a basename is app infrastructure.
 func (rules *Rules) internalName(name string) bool {
 	lowered := strings.ToLower(name)
-	if lowered == SidecarName || strings.HasPrefix(lowered, TransactionPrefix) {
+	if lowered == SidecarName || name == CaptureFolder || strings.HasPrefix(lowered, TransactionPrefix) {
 		return true
 	}
 	// A conflict copy of the sidecar: "_ (Ron's conflicted copy).md".

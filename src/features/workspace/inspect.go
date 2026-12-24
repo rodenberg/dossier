@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"database/sql"
+	"dossier/src/shared/preferences"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,11 +22,15 @@ import (
 	"dossier/src/shared/visibility"
 )
 
-// Database names a dossier may use for its snapshot, in order of
-// preference on a fresh root.
+// Names the content index may take in the dossier folder, in order of
+// preference. Earlier versions kept the catalog there under dossier.db or
+// index.db.
 const (
-	preferredDatabaseName = "index.db"
-	fallbackDatabaseName  = "dossier.db"
+	preferredIndexName = "index.db"
+	fallbackIndexName  = "dossier-index.db"
+	legacyCatalogName  = "dossier.db"
+	// conflictedCopyMarker names the copies a sync tool makes.
+	conflictedCopyMarker = "conflicted copy"
 )
 
 // Limits of the preview walk, so inspecting a huge or slow folder stays
@@ -47,24 +53,27 @@ type OccupiedName struct {
 	Reason string `json:"reason"`
 }
 
-// DatabaseProposal tells which file the dossier database would be.
+// DatabaseProposal tells which file the content index would be, and whether
+// this Mac already knows the folder as a dossier.
 type DatabaseProposal struct {
-	// Name is the proposed basename, empty when an alternate is needed.
+	// Name is the proposed basename of the index, empty when an alternate is
+	// needed.
 	Name string `json:"name"`
-	// Owned tells an existing Dossier catalog was found under Name.
+	// ExistingIndex tells a Dossier index is already there under Name.
+	ExistingIndex bool `json:"existingIndex"`
+	// Owned tells the folder is a dossier this Mac can open.
 	Owned bool `json:"owned"`
-	// WorkspaceID, Generation and ForeignWriter describe an owned catalog.
+	// LegacyName is a catalog an earlier version left in the folder.
+	LegacyName string `json:"legacyName"`
+	// WorkspaceID and ForeignWriter describe an owned dossier.
 	WorkspaceID   string `json:"workspaceId"`
-	Generation    int    `json:"generation"`
 	ForeignWriter bool   `json:"foreignWriter"`
-	// NewerSchema tells the catalog was written by a newer version.
+	// NewerSchema tells the dossier was written by a newer version.
 	NewerSchema bool `json:"newerSchema"`
 	// Occupied lists the names taken by another tool or an unknown file.
 	Occupied []OccupiedName `json:"occupied"`
 	// NeedsAlternate tells neither standard name is free.
 	NeedsAlternate bool `json:"needsAlternate"`
-	// Conflicted tells a Dropbox conflicted copy of the database exists.
-	Conflicted bool `json:"conflicted"`
 }
 
 // PathChoice proposes one of the mapped folders.
@@ -101,7 +110,7 @@ type ProjectCandidate struct {
 	Problem string `json:"problem"`
 }
 
-// OrgCandidate is an org note setup offers to import as a company.
+// OrgCandidate is an org note setup offers to import as an entity.
 type OrgCandidate struct {
 	Key  string `json:"key"`
 	Name string `json:"name"`
@@ -289,10 +298,7 @@ func problems(preview Preview) []string {
 		found = append(found, "This folder is read-only. It can be opened read-only, not set up.")
 	}
 	if preview.Database.NeedsAlternate {
-		found = append(found, "Both index.db and dossier.db belong to something else. Choose another name for the dossier database.")
-	}
-	if preview.Database.Conflicted {
-		found = append(found, "A conflicted copy of the dossier database is in this folder. Resolve it before changes are published.")
+		found = append(found, "Both index.db and dossier-index.db belong to something else. Choose another name for the content index.")
 	}
 	if preview.Database.NewerSchema {
 		found = append(found, "This dossier was written by a newer version of Dossier. It opens read-only until the app is updated.")
@@ -326,76 +332,141 @@ func plural(count int, singular string, many string) string {
 	return fmt.Sprintf("%d %s", count, many)
 }
 
-// proposeDatabase inspects the database names without opening any file
-// that is not a Dossier catalog.
+// proposeDatabase finds the dossier of a folder and a name for its content
+// index, without opening any file that is not Dossier's.
 func (service *Service) proposeDatabase(root string, entries []fs.DirEntry) DatabaseProposal {
 	proposal := DatabaseProposal{}
 	names := map[string]fs.DirEntry{}
 	for _, entry := range entries {
-		lowered := strings.ToLower(entry.Name())
-		names[lowered] = entry
-		if strings.Contains(lowered, "conflicted copy") && strings.HasSuffix(lowered, ".db") {
-			header, err := database.ProbeHeader(filepath.Join(root, entry.Name()))
-			if err == nil && header.Owned() {
-				proposal.Conflicted = true
-			}
-		}
+		names[strings.ToLower(entry.Name())] = entry
 	}
-	free := []string{}
-	for _, name := range []string{preferredDatabaseName, fallbackDatabaseName} {
+
+	proposal.LegacyName = legacyCatalog(root, entries)
+	free := ""
+	for _, name := range []string{preferredIndexName, fallbackIndexName} {
 		state, reason := service.databaseState(root, name, names)
-		switch state {
-		case databaseOwned:
-			proposal.Name, proposal.Owned = name, true
-			service.describeOwned(root, name, &proposal)
-			return proposal
-		case databaseFree:
-			free = append(free, name)
+		switch {
+		case state == databaseIndex:
+			proposal.Name, proposal.ExistingIndex = name, true
+		case state == databaseFree || strings.EqualFold(name, proposal.LegacyName):
+			// A legacy catalog frees its name when it moves out.
+			if free == "" {
+				free = name
+			}
+			continue
 		default:
 			proposal.Occupied = append(proposal.Occupied, OccupiedName{Name: name, Reason: reason})
+			continue
+		}
+		break
+	}
+	if proposal.Name == "" {
+		proposal.Name = ownedAlternate(root, entries, database.Header.IsIndex)
+		proposal.ExistingIndex = proposal.Name != ""
+	}
+	if proposal.Name == "" {
+		proposal.Name = free
+		proposal.NeedsAlternate = free == ""
+	}
+
+	if proposal.LegacyName != "" {
+		proposal.Owned = true
+		service.describeLegacy(root, &proposal)
+		return proposal
+	}
+	// A dossier this Mac knows by its path, then one whose index was moved or
+	// renamed along with the folder.
+	if workspaceID := service.workspaceAt(root); workspaceID != "" {
+		proposal.Owned, proposal.WorkspaceID = true, workspaceID
+	} else if proposal.ExistingIndex {
+		if workspaceID := service.indexedWorkspace(root, proposal.Name); service.hasCatalog(workspaceID) {
+			proposal.Owned, proposal.WorkspaceID = true, workspaceID
 		}
 	}
-	// A dossier set up under an alternate name, because both standard names
-	// were taken, is found again by its header.
-	if alternate := ownedAlternate(root, entries); alternate != "" {
-		proposal.Name, proposal.Owned = alternate, true
-		service.describeOwned(root, alternate, &proposal)
-		return proposal
+	if proposal.Owned {
+		catalog := filepath.Join(service.paths.WorkspacesDirectory(), proposal.WorkspaceID, "dossier.db")
+		header, err := database.ProbeHeader(catalog)
+		proposal.NewerSchema = err == nil && int(header.UserVersion) > database.SchemaVersion(database.SchemaCatalog)
 	}
-	if len(free) == 0 {
-		proposal.NeedsAlternate = true
-		return proposal
-	}
-	proposal.Name = free[0]
 	return proposal
 }
 
-// ownedAlternate returns the first Dossier catalog in the folder that uses
-// neither standard name. Conflicted copies and online-only files are not
-// candidates.
-func ownedAlternate(root string, entries []fs.DirEntry) string {
+// legacyCatalog returns the catalog an earlier version left in the folder.
+func legacyCatalog(root string, entries []fs.DirEntry) string {
+	for _, name := range []string{legacyCatalogName, preferredIndexName} {
+		for _, entry := range entries {
+			if strings.EqualFold(entry.Name(), name) && ownedDatabase(root, entry, database.Header.Owned) {
+				return entry.Name()
+			}
+		}
+	}
+	return ownedAlternate(root, entries, database.Header.Owned)
+}
+
+// ownedAlternate returns the first database of one kind that uses neither
+// standard name. Conflicted copies and online-only files are not candidates.
+func ownedAlternate(root string, entries []fs.DirEntry, kind func(database.Header) bool) string {
 	for _, entry := range entries {
 		lowered := strings.ToLower(entry.Name())
-		if !strings.HasSuffix(lowered, ".db") || lowered == preferredDatabaseName || lowered == fallbackDatabaseName ||
-			strings.Contains(lowered, conflictedCopyMarker) {
-			continue
-		}
-		information, err := entry.Info()
-		if err != nil || !information.Mode().IsRegular() || atomicfile.Dataless(information) {
-			continue
-		}
-		if header, err := database.ProbeHeader(filepath.Join(root, entry.Name())); err == nil && header.Owned() {
+		if strings.HasSuffix(lowered, ".db") && !strings.Contains(lowered, conflictedCopyMarker) &&
+			ownedDatabase(root, entry, kind) {
 			return entry.Name()
 		}
 	}
 	return ""
 }
 
+func ownedDatabase(root string, entry fs.DirEntry, kind func(database.Header) bool) bool {
+	information, err := entry.Info()
+	if err != nil || !information.Mode().IsRegular() || atomicfile.Dataless(information) {
+		return false
+	}
+	header, err := database.ProbeHeader(filepath.Join(root, entry.Name()))
+	return err == nil && kind(header)
+}
+
+// workspaceAt returns the dossier this Mac last opened at a path.
+func (service *Service) workspaceAt(root string) string {
+	entries, err := os.ReadDir(service.paths.WorkspacesDirectory())
+	if err != nil {
+		return ""
+	}
+	found, foundAt := "", time.Time{}
+	for _, entry := range entries {
+		if preferences.Text(service.device.For(entry.Name()), rootPathKey, "") != root || !service.hasCatalog(entry.Name()) {
+			continue
+		}
+		information, err := entry.Info()
+		if err == nil && information.ModTime().After(foundAt) {
+			found, foundAt = entry.Name(), information.ModTime()
+		}
+	}
+	return found
+}
+
+// indexedWorkspace reads which dossier an index was built for, from a private
+// copy.
+func (service *Service) indexedWorkspace(root string, name string) string {
+	staging := filepath.Join(service.paths.Root, atomicfile.StagingName()+".db")
+	defer os.Remove(staging)
+	if err := copyFile(filepath.Join(root, name), staging); err != nil {
+		return ""
+	}
+	connection, err := sql.Open("sqlite", staging)
+	if err != nil {
+		return ""
+	}
+	defer connection.Close()
+	var workspaceID string
+	_ = connection.QueryRow(`SELECT workspace_id FROM dossier`).Scan(&workspaceID)
+	return workspaceID
+}
+
 type databaseState int
 
 const (
 	databaseFree databaseState = iota
-	databaseOwned
+	databaseIndex
 	databaseOccupied
 )
 
@@ -422,8 +493,8 @@ func (service *Service) databaseState(root string, name string, names map[string
 	if err != nil {
 		return databaseOccupied, "it cannot be read"
 	}
-	if header.Owned() {
-		return databaseOwned, ""
+	if header.IsIndex() {
+		return databaseIndex, ""
 	}
 	if header.SQLite {
 		return databaseOccupied, "it is the database of another tool"
@@ -431,20 +502,20 @@ func (service *Service) databaseState(root string, name string, names map[string
 	return databaseOccupied, "it is not a Dossier database"
 }
 
-// describeOwned reads the identity of an owned catalog from a private copy,
-// so the file in the dossier is never opened as a database.
-func (service *Service) describeOwned(root string, name string, proposal *DatabaseProposal) {
-	header, err := database.ProbeHeader(filepath.Join(root, name))
+// describeLegacy reads the identity of a catalog in the folder from a private
+// copy, so the file is never opened as a database.
+func (service *Service) describeLegacy(root string, proposal *DatabaseProposal) {
+	path := filepath.Join(root, proposal.LegacyName)
+	header, err := database.ProbeHeader(path)
 	if err == nil && int(header.UserVersion) > database.SchemaVersion(database.SchemaCatalog) {
 		proposal.NewerSchema = true
 		return
 	}
-	identity, err := service.readIdentity(filepath.Join(root, name))
+	identity, err := service.readIdentity(path)
 	if err != nil {
 		return
 	}
 	proposal.WorkspaceID = identity.WorkspaceID
-	proposal.Generation = identity.Generation
 	proposal.ForeignWriter = identity.WriterID != service.deviceID()
 }
 

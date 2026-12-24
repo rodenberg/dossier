@@ -19,6 +19,22 @@ import * as domain$0 from "../../domain/models.js";
 import * as $models from "./models.js";
 
 /**
+ * Contents lists the files in the inbox, including those waiting for review.
+ */
+export function Contents(): $CancellablePromise<$models.Inbox> {
+    return $Call.ByID(4102464947);
+}
+
+/**
+ * Document returns the recorded text of a filed meeting or activity digest,
+ * by the path its history entry names. The journal folder is hidden from the
+ * tree, so it is read here.
+ */
+export function Document(path: string): $CancellablePromise<string> {
+    return $Call.ByID(3085737540, path);
+}
+
+/**
  * FileItems files review items into the chosen folders, each after its own
  * preflight. Only a successful move leaves the queue; a failed item stays,
  * with its reason, for a retry. One correction never creates a routing
@@ -26,6 +42,13 @@ import * as $models from "./models.js";
  */
 export function FileItems(mutation: domain$0.Mutation, requests: $models.FilingRequest[] | null): $CancellablePromise<$models.FilingOutcome[] | null> {
     return $Call.ByID(4181089445, mutation, requests);
+}
+
+/**
+ * History lists what was recently processed, newest first.
+ */
+export function History(): $CancellablePromise<$models.ProcessedItem[] | null> {
+    return $Call.ByID(962417583);
 }
 
 /**
@@ -62,10 +85,33 @@ export function PreviewFiling(itemID: string, folderPath: string): $CancellableP
 }
 
 /**
+ * Reprocess returns a file waiting for review to where it arrived, to run
+ * the rules on it again.
+ */
+export function Reprocess(mutation: domain$0.Mutation, itemID: string): $CancellablePromise<void> {
+    return $Call.ByID(213385981, mutation, itemID);
+}
+
+/**
  * ReviewCount returns the number of files waiting for a destination.
  */
 export function ReviewCount(): $CancellablePromise<number> {
     return $Call.ByID(2256131496);
+}
+
+/**
+ * Rules lists the processing rules of the open dossier on this device.
+ */
+export function Rules(): $CancellablePromise<$models.Rule[] | null> {
+    return $Call.ByID(3427418512);
+}
+
+/**
+ * SaveRules replaces the processing rules. The first enabled rule that
+ * matches a file processes it.
+ */
+export function SaveRules(mutation: domain$0.Mutation, rules: $models.Rule[] | null): $CancellablePromise<$models.Rule[] | null> {
+    return $Call.ByID(1087663631, mutation, rules);
 }
 
 /**

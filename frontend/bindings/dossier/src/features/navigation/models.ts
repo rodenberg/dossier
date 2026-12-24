@@ -30,7 +30,7 @@ export interface Destination {
      */
     "label": string;
     "project": ProjectTile | null;
-    "company": string;
+    "entity": string;
 
     /**
      * Personal tells the owning project is flagged personal.
@@ -76,6 +76,11 @@ export interface Entry {
      * Inbox tells the entry sits in the intake folder.
      */
     "inbox": boolean;
+
+    /**
+     * Sandbox marks the sandbox folder at the root.
+     */
+    "sandbox": boolean;
 
     /**
      * OnlineOnly tells the file is a cloud placeholder.

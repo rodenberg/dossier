@@ -36,7 +36,7 @@ type Asset struct {
 
 var acceptedIconFormats = map[string]bool{"png": true, "jpeg": true, "webp": true}
 
-// SaveIcon stores an icon chosen for a project or a company. It accepts
+// SaveIcon stores an icon chosen for a project or an entity. It accepts
 // PNG, JPEG or WebP up to 5 MB, checks the dimensions before decoding,
 // crops a centered square and keeps a 128 pixel PNG without metadata.
 // Identical images are stored once.
@@ -107,7 +107,7 @@ func normalizeIcon(raw []byte) ([]byte, error) {
 // collectAssets deletes the icon images no catalog record references.
 func (service *Service) collectAssets(current *session.Session) {
 	_, _ = current.Catalog.Exec(`DELETE FROM assets WHERE id NOT IN (SELECT icon_id FROM projects WHERE icon_id IS NOT NULL)
-		AND id NOT IN (SELECT icon_id FROM companies WHERE icon_id IS NOT NULL)`)
+		AND id NOT IN (SELECT icon_id FROM entities WHERE icon_id IS NOT NULL)`)
 }
 
 // AssetMiddleware serves the icon images of the open dossier.
