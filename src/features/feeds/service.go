@@ -17,6 +17,7 @@ import (
 
 	"dossier/src/domain"
 	"dossier/src/shared/atomicfile"
+	"dossier/src/shared/preferences"
 	"dossier/src/shared/session"
 	"dossier/src/shared/visibility"
 )
@@ -26,6 +27,11 @@ const Folder = "feeds"
 
 // settleDelay gathers the changes of one command into one export.
 const settleDelay = 500 * time.Millisecond
+
+// writtenSetting holds the digest of each feed as this Mac last made it. A feed
+// is written again only when these records change, so that two Macs do not
+// keep replacing each other's.
+const writtenSetting = "feeds.written"
 
 // Catalog is what the feeds are made from.
 type Catalog interface {
@@ -77,8 +83,20 @@ func (service *Service) Export(current *session.Session) {
 	}
 	service.writing.Lock()
 	defer service.writing.Unlock()
-	if err := service.export(current); err != nil {
+	if err := service.export(current, true); err != nil {
 		slog.Warn("writing the data feeds", "error", err.Error())
+	}
+}
+
+// Absorb takes the present records as written, without writing them: the Mac
+// they were changed on writes the feeds.
+//
+//wails:ignore
+func (service *Service) Absorb(current *session.Session) {
+	service.writing.Lock()
+	defer service.writing.Unlock()
+	if err := service.export(current, false); err != nil {
+		slog.Warn("reading the data feeds", "error", err.Error())
 	}
 }
 
@@ -135,7 +153,7 @@ type todoRecord struct {
 	MeetingStarted string `json:"meetingStarted"`
 }
 
-func (service *Service) export(current *session.Session) error {
+func (service *Service) export(current *session.Session, publish bool) error {
 	entities, err := service.catalog.EntitiesOf(current)
 	if err != nil {
 		return err
@@ -191,33 +209,64 @@ func (service *Service) export(current *session.Session) error {
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return err
 	}
-	return errors.Join(
-		write(folder, "entities.json", map[string]any{"entities": entityRecords}),
-		write(folder, "tags.json", map[string]any{"tags": tagRecords}),
-		write(folder, "projects.json", map[string]any{"projects": projectRecords}),
-		write(folder, "todo.json", map[string]any{"todos": todoRecords}),
-	)
+	written := map[string]string{}
+	preferences.JSON(current.Settings, writtenSetting, &written)
+	// Feeds that are there before this Mac made any may be another Mac's: they
+	// stay until something changes here.
+	adopt := len(written) == 0
+	var problems []error
+	changed := false
+	for _, feed := range []struct {
+		name  string
+		value any
+	}{
+		{"entities.json", map[string]any{"entities": entityRecords}},
+		{"tags.json", map[string]any{"tags": tagRecords}},
+		{"projects.json", map[string]any{"projects": projectRecords}},
+		{"todo.json", map[string]any{"todos": todoRecords}},
+	} {
+		content, err := encode(feed.value)
+		if err != nil {
+			return err
+		}
+		path, digest := filepath.Join(folder, feed.name), atomicfile.SHA256(content)
+		_, err = os.Lstat(path)
+		missing := errors.Is(err, fs.ErrNotExist)
+		if publish && (missing || written[feed.name] != digest && !adopt) {
+			if err := write(path, content); err != nil {
+				problems = append(problems, err)
+				continue
+			}
+		}
+		changed = changed || written[feed.name] != digest
+		written[feed.name] = digest
+	}
+	if changed {
+		problems = append(problems, preferences.SetJSON(current.Settings, writtenSetting, written))
+	}
+	return errors.Join(problems...)
 }
 
-// write publishes one feed, and leaves a file that already says the same alone
-// so that nothing is synced for no reason.
-func write(folder string, name string, value any) error {
+func encode(value any) ([]byte, error) {
 	var content bytes.Buffer
 	encoder := json.NewEncoder(&content)
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(value); err != nil {
-		return err
-	}
-	path := filepath.Join(folder, name)
+	err := encoder.Encode(value)
+	return content.Bytes(), err
+}
+
+// write publishes one feed, and leaves a file that already says the same alone
+// so that nothing is synced for no reason.
+func write(path string, content []byte) error {
 	existing, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return atomicfile.WriteNew(path, content.Bytes())
+		return atomicfile.WriteNew(path, content)
 	case err != nil:
 		return err
-	case bytes.Equal(existing, content.Bytes()):
+	case bytes.Equal(existing, content):
 		return nil
 	}
-	return atomicfile.Replace(path, content.Bytes(), atomicfile.SHA256(existing))
+	return atomicfile.Replace(path, content, atomicfile.SHA256(existing))
 }

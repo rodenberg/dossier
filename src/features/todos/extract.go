@@ -261,9 +261,10 @@ func (service *Service) save(current *session.Session, meetingID string, items [
 		if listed > 0 {
 			continue
 		}
-		if _, err := transaction.Exec(`INSERT INTO todos (id, meeting_id, title, title_key, owner, created_at)
-			VALUES (?, ?, ?, ?, ?, ?)`, domain.NewIdentifier(), meetingID, title, key, strings.TrimSpace(item.Owner),
-			database.FormatTime(service.now())); err != nil {
+		created := database.FormatTime(service.now())
+		if _, err := transaction.Exec(`INSERT INTO todos (id, meeting_id, title, title_key, owner, created_at, changed_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, domain.NewIdentifier(), meetingID, title, key, strings.TrimSpace(item.Owner),
+			created, created); err != nil {
 			return 0, err
 		}
 		added++

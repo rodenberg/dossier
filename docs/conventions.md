@@ -58,6 +58,9 @@ Obsidian or a text editor must always work.
 - The catalog (`dossier.db`) lives in Application Support with its backups. The dossier
   folder holds only `index.db`, which is derived from the files: never put anything in it
   that a scan cannot rebuild (rollback journal, one file).
+- Several Macs may write to one dossier. What only the catalog holds is exchanged through
+  `features/sharing`: a feature exports and merges its own records, merging twice changes
+  nothing, and each Mac writes only its own file.
 
 ## Schema changes
 

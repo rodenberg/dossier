@@ -33,6 +33,7 @@ func (featureServices *services) dossierOpened(current *session.Session, setup *
 	featureServices.Intake.Start(current)
 	featureServices.Indexing.Start(current)
 	featureServices.Todos.Schedule()
+	featureServices.Sharing.Start(current)
 }
 
 // dossierClosing stops the background work of the dossier being left:
@@ -42,6 +43,7 @@ func (featureServices *services) dossierClosing(previous *session.Session) {
 	featureServices.Intake.Stop(previous)
 	featureServices.PDFConversion.Stop(previous)
 	featureServices.Todos.Stop(previous)
+	featureServices.Sharing.Stop(previous)
 }
 
 // rulesChanged follows a change of the ignore rules or mapped folders.

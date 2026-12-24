@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,8 +68,9 @@ func (parsed meeting) references() (tags []string, projects []string) {
 }
 
 // saveMeeting records a meeting with its people, tags and projects, creating
-// those that are new. Recording the same meeting again updates it.
-func (service *Service) saveMeeting(current *session.Session, parsed meeting, jsonPath string, markdownPath string) (runDetails, error) {
+// those that are new. Recording the same meeting again updates it. Without
+// createProjects, a project the catalog does not hold is linked later.
+func (service *Service) saveMeeting(current *session.Session, parsed meeting, jsonPath string, markdownPath string, createProjects bool) (runDetails, error) {
 	details := runDetails{}
 	tags, projectNames := parsed.references()
 
@@ -107,11 +109,15 @@ func (service *Service) saveMeeting(current *session.Session, parsed meeting, js
 	}
 	var projectIDs []string
 	for _, name := range projectNames {
-		if tagged := taggedProjects(existing, name); len(tagged) > 0 {
-			for _, project := range tagged {
+		if named := namedProjects(existing, name); len(named) > 0 {
+			for _, project := range named {
 				projectIDs = append(projectIDs, project.ID)
 				details.Projects = append(details.Projects, linkedProject{ID: project.ID, Name: project.DisplayName})
 			}
+			continue
+		}
+		if !createProjects {
+			details.Unmatched = append(details.Unmatched, name)
 			continue
 		}
 		project, err := service.records.EnsureProject(current, name)
@@ -137,6 +143,10 @@ func (service *Service) saveMeeting(current *session.Session, parsed meeting, js
 		}
 	}
 
+	unlinked, err := json.Marshal(append([]string{}, details.Unmatched...))
+	if err != nil {
+		return details, err
+	}
 	transaction, err := current.Catalog.Begin()
 	if err != nil {
 		return details, err
@@ -145,11 +155,12 @@ func (service *Service) saveMeeting(current *session.Session, parsed meeting, js
 	startedAt := database.FormatTime(parsed.start)
 	var identifier string
 	if err := transaction.QueryRow(`INSERT INTO meetings (id, name, calendar, started_at, ended_at, document, json_path,
-		markdown_path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		markdown_path, created_at, unlinked_projects) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (started_at, name) DO UPDATE SET calendar = excluded.calendar, ended_at = excluded.ended_at,
-		document = excluded.document, json_path = excluded.json_path, markdown_path = excluded.markdown_path RETURNING id`,
+		document = excluded.document, json_path = excluded.json_path, markdown_path = excluded.markdown_path,
+		unlinked_projects = excluded.unlinked_projects RETURNING id`,
 		domain.NewIdentifier(), parsed.Name, parsed.Calendar, startedAt, database.FormatTime(parsed.end), parsed.Journal,
-		jsonPath, markdownPath, database.FormatTime(service.now())).Scan(&identifier); err != nil {
+		jsonPath, markdownPath, database.FormatTime(service.now()), string(unlinked)).Scan(&identifier); err != nil {
 		return details, fmt.Errorf("saving the meeting: %w", err)
 	}
 	for table, links := range map[string]struct {
@@ -187,6 +198,76 @@ func taggedProjects(projects []domain.Project, name string) []domain.Project {
 	return tagged
 }
 
+// namedProjects are the projects a meeting means by a name: those with the tag
+// "@name", else the one called so.
+func namedProjects(projects []domain.Project, name string) []domain.Project {
+	if tagged := taggedProjects(projects, name); len(tagged) > 0 {
+		return tagged
+	}
+	name = strings.TrimSpace(name)
+	for _, project := range projects {
+		if strings.EqualFold(project.DisplayName, name) || slices.ContainsFunc(project.Aliases, func(alias string) bool {
+			return strings.EqualFold(alias, name)
+		}) {
+			return []domain.Project{project}
+		}
+	}
+	return nil
+}
+
+// linkImported ties imported meetings to the projects they name that have
+// joined the catalog since.
+func (service *Service) linkImported(current *session.Session) error {
+	rows, err := current.Catalog.Query(`SELECT id, unlinked_projects FROM meetings WHERE unlinked_projects <> '[]'`)
+	if err != nil {
+		return err
+	}
+	unlinked := map[string][]string{}
+	for rows.Next() {
+		var identifier, stored string
+		var names []string
+		if rows.Scan(&identifier, &stored) == nil && json.Unmarshal([]byte(stored), &names) == nil {
+			unlinked[identifier] = names
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(unlinked) == 0 {
+		return err
+	}
+	projects, err := service.projects.ProjectsOf(current)
+	if err != nil {
+		return err
+	}
+	for identifier, names := range unlinked {
+		remaining := []string{}
+		var linked []domain.Project
+		for _, name := range names {
+			if named := namedProjects(projects, name); len(named) > 0 {
+				linked = append(linked, named...)
+			} else {
+				remaining = append(remaining, name)
+			}
+		}
+		if len(linked) == 0 {
+			continue
+		}
+		for _, project := range linked {
+			if _, err := current.Catalog.Exec(`INSERT OR IGNORE INTO meeting_projects (meeting_id, project_id) VALUES (?, ?)`,
+				identifier, project.ID); err != nil {
+				return err
+			}
+		}
+		stored, err := json.Marshal(remaining)
+		if err != nil {
+			return err
+		}
+		if _, err := current.Catalog.Exec(`UPDATE meetings SET unlinked_projects = ? WHERE id = ?`, string(stored), identifier); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func relink(current *session.Session) {
 	if err := mentions.Relink(current); err != nil {
 		slog.Warn("linking mentions", "error", err.Error())
@@ -206,7 +287,7 @@ func (service *Service) processMeeting(current *session.Session, found arrival, 
 	var previous string
 	recorded := current.Catalog.QueryRow(`SELECT document FROM meetings WHERE started_at = ? AND name = ?`,
 		database.FormatTime(parsed.start), parsed.Name).Scan(&previous) == nil
-	details, err := service.saveMeeting(current, parsed, found.path, "")
+	details, err := service.saveMeeting(current, parsed, found.path, "", true)
 	if err != nil {
 		return "", details, err
 	}

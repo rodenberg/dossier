@@ -191,18 +191,19 @@ func (service *Service) Reprocess(mutation domain.Mutation, itemID string) error
 
 func (service *Service) record(current *session.Session, entry run) {
 	details, err := json.Marshal(entry.details)
+	now := database.FormatTime(service.now())
 	if err == nil {
 		_, err = current.Catalog.Exec(`INSERT INTO inbox_runs (id, source_path, current_path, original_name, digest, rule_name, status,
-			message, details, processed_at, link_pending) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			message, details, processed_at, link_pending, changed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			domain.NewIdentifier(), entry.source, entry.current, entry.name, entry.digest, entry.rule, entry.status, entry.message,
-			string(details), database.FormatTime(service.now()), entry.pending)
+			string(details), now, entry.pending, now)
 	}
 	if err != nil {
 		slog.Warn("recording the inbox history", "error", err.Error())
 		return
 	}
 	_, _ = current.Catalog.Exec(`DELETE FROM inbox_runs WHERE link_pending = 0 AND id NOT IN
-		(SELECT id FROM inbox_runs ORDER BY processed_at DESC, rowid DESC LIMIT ?)`, maximumHistory)
+		(SELECT id FROM inbox_runs ORDER BY processed_at DESC, id LIMIT ?)`, maximumHistory)
 	service.requestPublish(false)
 	service.changed()
 }
@@ -210,10 +211,12 @@ func (service *Service) record(current *session.Session, entry run) {
 // recordFiled closes the history of a file the user filed by hand, so what
 // its rule found is tied to it at its destination.
 func (service *Service) recordFiled(current *session.Session, item ReviewItem, destination string, digest string, size int64, message string) {
-	result, err := current.Catalog.Exec(`UPDATE inbox_runs SET status = ?, current_path = ?, message = ?, processed_at = ?, link_pending = 1
+	now := database.FormatTime(service.now())
+	result, err := current.Catalog.Exec(`UPDATE inbox_runs SET status = ?, current_path = ?, message = ?, processed_at = ?,
+		changed_at = ?, link_pending = 1
 		WHERE id = (SELECT id FROM inbox_runs WHERE digest = ? AND original_name = ? AND status <> ?
 		ORDER BY processed_at DESC, rowid DESC LIMIT 1)`,
-		runProcessed, destination, message, database.FormatTime(service.now()), digest, item.Name, runProcessed)
+		runProcessed, destination, message, now, now, digest, item.Name, runProcessed)
 	if err == nil {
 		if updated, _ := result.RowsAffected(); updated > 0 {
 			service.changed()
@@ -226,8 +229,8 @@ func (service *Service) recordFiled(current *session.Session, item ReviewItem, d
 
 // recordUndone marks the history of a filing that was undone.
 func (service *Service) recordUndone(current *session.Session, filed string, returned string) {
-	_, _ = current.Catalog.Exec(`UPDATE inbox_runs SET status = ?, current_path = ?, message = 'Returned by Undo', link_pending = 0
-		WHERE current_path = ? AND status = ?`, runUndone, returned, filed, runProcessed)
+	_, _ = current.Catalog.Exec(`UPDATE inbox_runs SET status = ?, current_path = ?, message = 'Returned by Undo', link_pending = 0,
+		changed_at = ? WHERE current_path = ? AND status = ?`, runUndone, returned, database.FormatTime(service.now()), filed, runProcessed)
 	service.changed()
 }
 

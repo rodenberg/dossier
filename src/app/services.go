@@ -27,6 +27,7 @@ import (
 	"dossier/src/features/sandbox"
 	"dossier/src/features/search"
 	"dossier/src/features/settings"
+	"dossier/src/features/sharing"
 	"dossier/src/features/tickets"
 	"dossier/src/features/todos"
 	"dossier/src/features/windowchrome"
@@ -66,6 +67,7 @@ type services struct {
 	Todos         *todos.Service
 	Daybook       *daybook.Service
 	Feeds         *feeds.Service
+	Sharing       *sharing.Service
 	Files         *files.Service
 	Intake        *intake.Service
 	PDFConversion *pdfconversion.Service
@@ -109,6 +111,15 @@ func newServices() (*services, error) {
 	featureServices.Navigation = navigation.NewService(holder, store, featureServices.Catalog)
 	featureServices.PDFConversion = pdfconversion.NewService(holder, bus, publish, pdfconversion.NewExtractor())
 	featureServices.Intake = intake.NewService(holder, bus, publish, featureServices.Catalog, nil)
+	featureServices.Sandbox = sandbox.NewService(holder)
+	featureServices.Sharing = sharing.NewService(holder, map[string]sharing.Part{
+		"todos": featureServices.Todos, "inboxHistory": featureServices.Intake, "rootFolders": featureServices.Sandbox})
+	featureServices.Sandbox.SetShared(featureServices.Sharing.Peers)
+	// What changed here is written before the records of another Mac come in;
+	// that Mac writes the feeds of its own changes.
+	featureServices.Sharing.OnMerge(featureServices.Feeds.Export, featureServices.Feeds.Absorb)
+	bus.Subscribe(domain.EventTodosChanged, func(eventbus.Event) { featureServices.Sharing.Schedule() })
+	bus.Subscribe(domain.EventInboxChanged, func(eventbus.Event) { featureServices.Sharing.Schedule() })
 	featureServices.Indexing = indexing.NewService(holder, bus, publish, featureServices.Catalog, featureServices.Intake, featureServices.PDFConversion)
 	featureServices.Indexing.SetDevice(store)
 	featureServices.Indexing.SetExporter(featureServices.Feeds)
@@ -133,7 +144,6 @@ func newServices() (*services, error) {
 	featureServices.Files = files.NewService(holder, bus, publish, featureServices.Catalog, featureServices.Indexing, store)
 	featureServices.Logs = logs.NewService(holder)
 	featureServices.Models = models.NewService(holder, store)
-	featureServices.Sandbox = sandbox.NewService(holder)
 	featureServices.Indexing.SetHousekeeper(featureServices.Sandbox)
 	featureServices.Files.SetRoot(featureServices.Sandbox)
 	featureServices.Settings = settings.NewService(holder, store, bus,

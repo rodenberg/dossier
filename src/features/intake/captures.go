@@ -2,6 +2,7 @@ package intake
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"dossier/src/domain"
 	"dossier/src/shared/atomicfile"
 	"dossier/src/shared/journal"
+	"dossier/src/shared/logbook"
 	"dossier/src/shared/pathkeys"
 	"dossier/src/shared/session"
 )
@@ -111,73 +113,114 @@ func readCapture(file arrival) ([]byte, error) {
 	return os.ReadFile(file.absolute)
 }
 
+// journalStamp tells whether a journal file changed since it was examined.
+type journalStamp struct {
+	size, modified int64
+}
+
 // importJournal records the meetings and digests of the journal folder that
-// the catalog does not hold, as after it was rebuilt. No file is moved.
+// the catalog does not hold: those another Mac filed, or all of them after it
+// was rebuilt. No file is moved and no project is created: its folder is in the
+// dossier already, or on its way. An online-only file is downloaded first, and
+// imported by a later pass.
 func (service *Service) importJournal(current *session.Session) int {
 	root, information, err := current.Locate(journalFolder)
 	if err != nil || information == nil || service.records == nil {
 		return 0
 	}
-	known := map[string]bool{}
-	rows, err := current.Catalog.Query(`SELECT json_path FROM meetings UNION SELECT source_path FROM activities`)
+	if service.examinedFor != current {
+		service.examined, service.examinedFor = map[string]journalStamp{}, current
+	}
+	known, err := journalPaths(current)
 	if err != nil {
+		slog.Warn("reading the imported journal", "error", err.Error())
 		return 0
 	}
-	for rows.Next() {
-		var path string
-		if rows.Scan(&path) == nil {
-			known[path] = true
-		}
-	}
-	rows.Close()
 	imported := 0
+	var missing []string
 	_ = filepath.WalkDir(root, func(absolute string, entry fs.DirEntry, walkError error) error {
-		if walkError != nil || entry.IsDir() || service.operationContext().Err() != nil {
+		if walkError != nil || entry.IsDir() || service.operationContext().Err() != nil || strings.HasPrefix(entry.Name(), ".") ||
+			strings.HasPrefix(entry.Name(), "duplicate of ") {
 			return nil
 		}
-		relative, ok := current.Relative(absolute)
-		information, err := entry.Info()
-		if !ok || err != nil || known[relative] || !information.Mode().IsRegular() || atomicfile.Dataless(information) ||
-			information.Size() > maximumCaptureBytes || strings.HasPrefix(entry.Name(), "duplicate of ") {
-			return nil
-		}
-		match := filedDigestName.FindStringSubmatch(entry.Name())
 		isMeeting := strings.EqualFold(filepath.Ext(entry.Name()), ".json")
-		if !isMeeting && match == nil {
+		relative, ok := current.Relative(absolute)
+		if !ok || known[relative] || !isMeeting && !filedDigestName.MatchString(entry.Name()) {
+			return nil
+		}
+		information, err := entry.Info()
+		if err != nil || !information.Mode().IsRegular() || information.Size() > maximumCaptureBytes {
+			return nil
+		}
+		found := journalStamp{information.Size(), information.ModTime().UnixNano()}
+		if service.examined[relative] == found {
+			return nil
+		}
+		if service.dataless(information) {
+			missing = append(missing, absolute)
 			return nil
 		}
 		content, err := os.ReadFile(absolute)
 		if err != nil {
 			return nil
 		}
-		if isMeeting {
-			parsed, err := parseMeeting(content)
-			if err != nil {
-				return nil
-			}
-			markdown := strings.TrimSuffix(relative, filepath.Ext(relative)) + ".md"
-			if _, err := service.saveMeeting(current, parsed, relative, markdown); err != nil {
-				slog.Warn("importing a meeting", "error", err.Error())
-				return nil
-			}
-		} else {
-			day, err := journalDate(relative)
-			if err != nil {
-				return nil
-			}
-			blocks, err := parseDigest(day, match[1], string(content))
-			if err != nil || service.saveActivities(current, blocks, relative, false) != nil {
-				return nil
-			}
+		service.examined[relative] = found
+		if err := service.importFile(current, relative, isMeeting, content); err != nil {
+			slog.Warn("importing a journal file", "error", err.Error())
+			return nil
 		}
 		imported++
 		return nil
 	})
+	if added := service.downloader.Request(missing); added > 0 {
+		logbook.Add(current.Local, logbook.Inbox, fmt.Sprintf("Downloading %d online-only journal files", added))
+	}
+	if err := service.linkImported(current); err != nil {
+		slog.Warn("linking imported meetings", "error", err.Error())
+	}
 	if imported > 0 {
 		service.requestPublish(true)
 		service.changed()
 	}
 	return imported
+}
+
+// journalPaths are the journal files the catalog holds.
+func journalPaths(current *session.Session) (map[string]bool, error) {
+	rows, err := current.Catalog.Query(`SELECT json_path FROM meetings UNION SELECT source_path FROM activities`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	known := map[string]bool{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		known[path] = true
+	}
+	return known, rows.Err()
+}
+
+func (service *Service) importFile(current *session.Session, relative string, isMeeting bool, content []byte) error {
+	if isMeeting {
+		parsed, err := parseMeeting(content)
+		if err != nil {
+			return err
+		}
+		_, err = service.saveMeeting(current, parsed, relative, strings.TrimSuffix(relative, filepath.Ext(relative))+".md", false)
+		return err
+	}
+	day, err := journalDate(relative)
+	if err != nil {
+		return err
+	}
+	blocks, err := parseDigest(day, filedDigestName.FindStringSubmatch(pathkeys.Base(relative))[1], string(content))
+	if err != nil {
+		return err
+	}
+	return service.saveActivities(current, blocks, relative, false)
 }
 
 // journalDate reads the date from the year, month and day folders of a path.

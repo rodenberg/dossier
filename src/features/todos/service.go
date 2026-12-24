@@ -69,7 +69,7 @@ func (service *Service) TodosOf(current *session.Session) ([]domain.Todo, error)
 	rows, err := current.Catalog.Query(`SELECT t.id, t.title, t.owner, t.status, t.seen_at = '' AND t.status = 'open',
 		t.created_at, t.closed_at, COALESCE(m.id, ''), COALESCE(m.name, ''), COALESCE(m.started_at, '')
 		FROM todos t LEFT JOIN meetings m ON m.id = t.meeting_id
-		ORDER BY t.status <> 'open', COALESCE(m.started_at, t.created_at) DESC, t.rowid`)
+		ORDER BY t.status <> 'open', COALESCE(m.started_at, t.created_at) DESC, t.created_at, t.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -133,15 +133,20 @@ func (service *Service) SetStatus(mutation domain.Mutation, todoID string, statu
 	if err != nil {
 		return err
 	}
+	now, err := service.changeTime(current.Catalog, todoID)
+	if err != nil {
+		return err
+	}
 	closed := ""
 	switch status {
 	case domain.TodoDone, domain.TodoIgnored:
-		closed = database.FormatTime(service.now())
+		closed = now
 	case domain.TodoOpen:
 	default:
 		return failures.New(failures.KindInvalidInput, "A todo is open, done or ignored.")
 	}
-	result, err := current.Catalog.Exec(`UPDATE todos SET status = ?, closed_at = ? WHERE id = ?`, status, closed, todoID)
+	result, err := current.Catalog.Exec(`UPDATE todos SET status = ?, closed_at = ?, changed_at = ? WHERE id = ?`,
+		status, closed, now, todoID)
 	if err != nil {
 		return err
 	}
@@ -163,10 +168,13 @@ func (service *Service) IgnoreAll(mutation domain.Mutation, todoIDs []string) er
 		return err
 	}
 	defer transaction.Rollback()
-	closed := database.FormatTime(service.now())
 	for _, todoID := range todoIDs {
-		if _, err := transaction.Exec(`UPDATE todos SET status = ?, closed_at = ? WHERE id = ? AND status = ?`,
-			domain.TodoIgnored, closed, todoID, domain.TodoOpen); err != nil {
+		now, err := service.changeTime(transaction, todoID)
+		if err != nil {
+			return err
+		}
+		if _, err := transaction.Exec(`UPDATE todos SET status = ?, closed_at = ?, changed_at = ? WHERE id = ? AND status = ?`,
+			domain.TodoIgnored, now, now, todoID, domain.TodoOpen); err != nil {
 			return err
 		}
 	}

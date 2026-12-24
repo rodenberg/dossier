@@ -21,6 +21,7 @@ import (
 
 	"dossier/src/domain"
 	"dossier/src/shared/atomicfile"
+	"dossier/src/shared/cloudfiles"
 	"dossier/src/shared/database"
 	"dossier/src/shared/eventbus"
 	"dossier/src/shared/failures"
@@ -92,9 +93,15 @@ type Service struct {
 	records Records
 	// failures are the captures that could not be processed, by path.
 	failures map[string]captureFailure
-	// importing asks the next pass to import the journal.
-	importing bool
-	index     Index
+	// examined are the journal files imported or refused since examinedFor
+	// was opened, as they were then; passing guards both.
+	examined    map[string]journalStamp
+	examinedFor *session.Session
+	// downloader brings the online-only journal files to this Mac; dataless
+	// is replaceable in tests.
+	downloader *cloudfiles.Downloader
+	dataless   func(fs.FileInfo) bool
+	index      Index
 
 	// interval, poll and now are replaceable in tests.
 	interval time.Duration
@@ -130,7 +137,8 @@ func NewService(holder *session.Holder, publisher eventbus.Publisher, requestPub
 	}
 	return &Service{holder: holder, publisher: publisher, requestPublish: requestPublish, projects: projects, index: index,
 		interval: stabilityInterval, poll: pollInterval, now: time.Now, samples: map[string]sample{}, links: map[string]meetingLink{},
-		processing: map[string]bool{}, failures: map[string]captureFailure{}}
+		processing: map[string]bool{}, failures: map[string]captureFailure{},
+		downloader: cloudfiles.NewDownloader(), dataless: atomicfile.Dataless}
 }
 
 // SetIndex wires the index refresh, which is created after this service.
@@ -165,7 +173,6 @@ func (service *Service) Start(current *session.Session) {
 	service.links = map[string]meetingLink{}
 	service.status = Status{}
 	service.failures = map[string]captureFailure{}
-	service.importing = true
 	service.mutex.Unlock()
 	if current.Writable() {
 		service.recover(current)
@@ -232,6 +239,7 @@ func (service *Service) Stop(*session.Session) {
 	}
 	service.mutex.Unlock()
 	service.endPolling()
+	service.downloader.Clear()
 	service.passing.Lock()
 	//nolint:staticcheck // The lock only waits for the running pass.
 	service.passing.Unlock()
@@ -281,11 +289,7 @@ func (service *Service) Status() Status {
 func (service *Service) Process(current *session.Session) {
 	service.passing.Lock()
 	defer service.passing.Unlock()
-	service.mutex.Lock()
-	importing := service.importing
-	service.importing = false
-	service.mutex.Unlock()
-	if importing && current.Writable() {
+	if current.Writable() {
 		service.importJournal(current)
 	}
 	capturing := service.processCaptures(current)

@@ -29,6 +29,9 @@ import (
 const (
 	allowedKey = "sandbox.allowed"
 	retention  = 90 * 24 * time.Hour
+	// sharedDelay is how long an unknown root item is left alone while another
+	// Mac shares the dossier: that Mac may be about to say it is allowed.
+	sharedDelay = time.Hour
 )
 
 // Service is bound to the frontend as Sandbox.
@@ -39,11 +42,25 @@ type Service struct {
 	// trash and now are replaced in tests.
 	trash func(path string) error
 	now   func() time.Time
+	// shared tells whether another Mac shares the dossier, and whether all it
+	// shared so far was taken in.
+	shared func(current *session.Session) (shared bool, settled bool)
+	// strays is when each unknown root item of straysOf was first seen.
+	strays   map[string]time.Time
+	straysOf *session.Session
 }
 
 // NewService returns the sandbox service.
 func NewService(holder *session.Holder) *Service {
-	return &Service{holder: holder, trash: moveToTrash, now: time.Now}
+	return &Service{holder: holder, trash: moveToTrash, now: time.Now,
+		shared: func(*session.Session) (bool, bool) { return false, true }}
+}
+
+// SetShared wires what tells about the other Macs of a dossier.
+//
+//wails:ignore
+func (service *Service) SetShared(shared func(current *session.Session) (bool, bool)) {
+	service.shared = shared
 }
 
 // Tidy moves what may not be at the root into the sandbox and trashes what
@@ -54,6 +71,8 @@ func (service *Service) Tidy(current *session.Session) {
 	if current.RequireWritable() != nil || current.Online() != nil {
 		return
 	}
+	// Asked before the lock: sharing holds its own while it merges the list.
+	shared, settled := service.shared(current)
 	service.mutex.Lock()
 	defer service.mutex.Unlock()
 	folder, err := ensureFolder(current)
@@ -69,7 +88,7 @@ func (service *Service) Tidy(current *session.Session) {
 	// The first run of a dossier only notes what is there: nothing moves until
 	// the list exists.
 	if !seeded {
-		service.moveStrays(current, folder, allowed)
+		service.moveStrays(current, folder, allowed, shared, settled)
 	}
 	service.expire(current, folder)
 }
@@ -149,7 +168,23 @@ func builtIn(current *session.Session) []string {
 	return names
 }
 
-func (service *Service) moveStrays(current *session.Session, folder string, allowed []string) {
+// ripe reports whether an unknown root item may be moved now.
+func (service *Service) ripe(key string, shared bool, settled bool) bool {
+	if !shared {
+		return true
+	}
+	seen, known := service.strays[key]
+	if !known {
+		service.strays[key] = service.now()
+		return false
+	}
+	return settled && service.now().Sub(seen) >= sharedDelay
+}
+
+func (service *Service) moveStrays(current *session.Session, folder string, allowed []string, shared bool, settled bool) {
+	if service.straysOf != current {
+		service.strays, service.straysOf = map[string]time.Time{}, current
+	}
 	keep := map[string]bool{}
 	for _, name := range append(builtIn(current), allowed...) {
 		keep[current.Key(name)] = true
@@ -160,9 +195,10 @@ func (service *Service) moveStrays(current *session.Session, folder string, allo
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if keep[current.Key(name)] || !candidate(current, entry) {
+		if keep[current.Key(name)] || !candidate(current, entry) || !service.ripe(current.Key(name), shared, settled) {
 			continue
 		}
+		delete(service.strays, current.Key(name))
 		moved, err := moveInto(folder, filepath.Join(current.Root, name), name)
 		if err != nil {
 			logbook.Add(current.Local, logbook.Sandbox, "Could not move "+name+" into the sandbox: "+err.Error())
@@ -321,7 +357,7 @@ func (service *Service) Allow(current *session.Session, paths []string) {
 		}
 	}
 	if changed {
-		_ = preferences.SetJSON(current.Settings, allowedKey, names)
+		_ = service.saveAllowed(current, names)
 	}
 }
 
@@ -359,7 +395,7 @@ func (service *Service) SetAllowed(workspaceID string, names []string) error {
 	}
 	service.mutex.Lock()
 	defer service.mutex.Unlock()
-	if err := preferences.SetJSON(current.Settings, allowedKey, cleaned); err != nil {
+	if err := service.saveAllowed(current, cleaned); err != nil {
 		return err
 	}
 	logbook.Add(current.Local, logbook.Sandbox, "Allowed at the root changed to: "+strings.Join(cleaned, ", "))

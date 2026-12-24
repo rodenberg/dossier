@@ -46,3 +46,27 @@ func TestExportWritesAndUpdatesTheFeeds(t *testing.T) {
 		t.Fatal(content)
 	}
 }
+
+func TestAFeedIsWrittenOnlyWhenTheRecordsOfThisMacChange(t *testing.T) {
+	dossier := sessiontest.New(t)
+	catalog := &fakeCatalog{}
+	service := NewService(dossier.Holder, catalog)
+	const path, other = "∞/feeds/projects.json", `{"projects":["of another Mac"]}`
+	dossier.Write(path, other)
+
+	service.Export(dossier.Session)
+	if dossier.Read(path) != other {
+		t.Fatal("the feed of another Mac was replaced")
+	}
+	catalog.projects = []domain.Project{{ID: "2", DisplayName: "Merged"}}
+	service.Absorb(dossier.Session)
+	service.Export(dossier.Session)
+	if dossier.Read(path) != other {
+		t.Fatal("records taken from another Mac were written")
+	}
+	catalog.projects = []domain.Project{{ID: "2", DisplayName: "Changed here"}}
+	service.Export(dossier.Session)
+	if !strings.Contains(dossier.Read(path), "Changed here") {
+		t.Fatal("a change of this Mac was not written")
+	}
+}

@@ -33,7 +33,7 @@ The screenshots use a synthetic demo dossier, not real project data.
 
 Choose a folder, or type its path. Dossier first inspects the folder without writing to it. It counts the Markdown files, the project candidates and the existing databases, then shows a review. **Set up** applies your choices: it creates the inbox, the `∞` folder and the project properties files, then builds the index. **Open read-only** lets you browse without changing anything. Changing the projects folder or the inbox folder in Settings never moves files.
 
-One Mac writes a dossier at a time. Other Macs that open the same folder work read-only.
+Several Macs can write to the same synced folder. See [More than one Mac](#more-than-one-mac).
 
 ### Projects and properties
 
@@ -133,7 +133,7 @@ The journal folder of a file is `∞/journal/<year>/<month name>/<day>/`, such a
 
 A tag written `@name` names a project; other tags are tags, and a tag that is the name of a project also ties the meeting to it. Tags, people and projects that do not exist are created. A new project gets a folder in the projects folder.
 
-A file that cannot be processed stays in the inbox with the reason until it changes. Journal files that the database does not hold, for example after it was rebuilt, are imported when the dossier opens.
+A file that cannot be processed stays in the inbox with the reason until it changes. Journal files that the database does not hold, because another Mac filed them or it was rebuilt, are imported while the dossier is open. Online-only files are downloaded first. An import never creates a project: a meeting that names one this Mac does not have yet is linked once it does.
 
 ### Journal and todos
 
@@ -142,6 +142,18 @@ A file that cannot be processed stays in the inbox with the reason until it chan
 **Todo**, under Journal, lists the action items of meetings that are tagged to you: the owner names you by your macOS account's full name or first name, alone or among others. Items with another owner or none are stored, and exported in `todo.json`, but not listed. When a new meeting is filed, its `journal` text is sent to the model chosen for processing under **Settings → Models**. **If that model is Claude, the meeting text leaves this Mac.** An item is not added again while one with the same wording is open or ignored; once it is done, a later meeting adds a new one. Check an item to mark it done, or choose **Ignore**; **Ignore all** ignores every open item listed, after asking. The badge counts the listed open items added since you last opened the list. A model that does not answer is asked again every five minutes, three times in all; the reason is in the logs. Meetings filed before this feature, and journal files imported again, are not asked about.
 
 A project's pages show a calendar button in the top bar when it has meetings: those that name it, mention one of its tags as `@tag`, or carry one of its tags or its name as a tag. It lists them, latest first, with their notes.
+
+### More than one Mac
+
+When the folder is in Dropbox or another synced folder, set it up on each Mac. Every Mac must run a version of Dossier with this feature.
+
+- **Todos and the inbox history** are shared through `∞/shared`. Each Mac writes one file there, named after itself, and merges the files of the others within about 15 seconds of their arrival. The latest change of a todo wins. The files hold names and mail addresses from your meetings.
+- **The journal** comes from the files in `∞/journal`.
+- **The names allowed at the root** are shared, so one Mac does not move a folder made on another into the sandbox. While another Mac shares the dossier, an unknown item stays at the root for at least an hour.
+- **Projects** travel in their properties files. Each Mac maps its own projects folder: after renaming it, choose it again under **Settings → General** on the other Macs.
+- **Not shared:** entities, tag colors, people, tickets settings, processing rules and models. Set those on each Mac.
+
+If two Macs process the same new file at the same moment, its history can show it twice.
 
 ### Ask an agent
 
@@ -186,7 +198,7 @@ Click the index status at the bottom of the sidebar for recent activity, failed 
 
 ### Data feeds
 
-Dossier writes JSON files to `∞/feeds` in the dossier folder for other tools to read. Each is rewritten shortly after a project, tag or entity changes and after every index run, and only when its content changed. They are output: edits to them are overwritten.
+Dossier writes JSON files to `∞/feeds` in the dossier folder for other tools to read. Each is rewritten shortly after a project, tag or entity changes and after every index run, and only when the records of this Mac changed. A change that came from another Mac is written by that Mac. They are output: edits to them are overwritten.
 
 | File | Content |
 | --- | --- |
@@ -217,6 +229,7 @@ Dossier hides its own internal files, such as `_.md`, the database files and dot
 | `<dossier folder>/index.db` | The content index: the searchable text of your notes. Built from your files, so it can be deleted and rebuilt at any time. If another tool owns that name, `dossier-index.db` is used. |
 | `<project folder>/_.md` and one copy per subfolder | Project properties. Dossier never shows these as documents. |
 | `<inbox>/unknown/` | Files waiting for a destination. |
+| `∞/shared/<device>.json` | The todos, inbox history and allowed root names of one Mac, for the others. |
 | `<name>.md` beside `<name>.pdf` | The extracted text of a PDF that had no note. |
 | `~/Library/Application Support/notebook/device.db` | Preferences for this Mac: recent dossiers, theme, sidebar width and the last selection. |
 | `~/Library/Application Support/notebook/workspaces/<id>/dossier.db` | The database of the dossier: entities, tags, projects, people, settings and the file list. Not rebuildable from your files alone. |
@@ -226,7 +239,7 @@ The Application Support folder keeps the name `notebook` from before the app was
 
 Nothing is uploaded, except files matched by an instructions rule you add to the inbox. Notes are parsed on this Mac, and PDF text and OCR run locally.
 
-The dossier folder can live in Dropbox or another synced folder, but Dossier does not sync files itself. `dossier.db` stays on this Mac, so people, tags and other choices stored only there do not travel with the folder; a second Mac sets the folder up itself. `index.db` is disposable.
+The dossier folder can live in Dropbox or another synced folder, but Dossier does not sync files itself. `dossier.db` stays on this Mac; a second Mac sets the folder up itself, and shares only what [More than one Mac](#more-than-one-mac) lists. `index.db` is disposable.
 
 ### Rebuilding
 
@@ -238,7 +251,7 @@ Dossier uses four SQLite databases. The migrations in `src/shared/database/migra
 
 | Database | Latest migration | File | Holds |
 |---|---|---|---|
-| Catalog | `catalog/0011_todos.sql` | `dossier.db` in the dossier's Application Support folder | Entities, projects, people, tags, meetings, activities and the file list |
+| Catalog | `catalog/0012_shared_between_macs.sql` | `dossier.db` in the dossier's Application Support folder | Entities, projects, people, tags, meetings, activities and the file list |
 | Local | `local/0003_logs_and_sandbox.sql` | `local.db` in the dossier's Application Support folder | Scan and job state and the operations journal of this Mac |
 | Device | `device/0001_device.sql` | `device.db` in the Application Support folder | Preferences of this Mac |
 | Content index | `index/0001_index.sql` | `index.db` in the dossier folder | The searchable text of the notes, rebuildable from the files |
@@ -519,6 +532,7 @@ History of what the inbox processed.
 | `details` | TEXT | People, projects and tags, as JSON |
 | `processed_at` | TEXT | |
 | `link_pending` | INTEGER | 1 while people and projects wait for the file to be indexed |
+| `changed_at` | TEXT | The latest change wins between Macs |
 
 #### `meetings`
 
@@ -537,6 +551,7 @@ One meeting from the capture inbox. Unique on (`started_at`, `name`).
 | `created_at` | TEXT |  |
 | `action_items_state` | TEXT | Empty, `pending` (waiting for a model), `done` or `failed` |
 | `action_items_attempts` | INTEGER | Failed requests to the model |
+| `unlinked_projects` | TEXT | Projects it names that are not in the catalog yet, as JSON |
 
 #### `todos`
 
@@ -553,6 +568,7 @@ Action items of meetings.
 | `created_at` | TEXT |  |
 | `seen_at` | TEXT | When the list first showed it |
 | `closed_at` | TEXT | When it was marked done or ignored |
+| `changed_at` | TEXT | When its status last changed; the latest wins between Macs |
 
 #### `meeting_people`
 
